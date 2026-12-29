@@ -555,6 +555,7 @@ static bool sbw_hbitmap_to_rgba(HBITMAP hbm, uint8_t **out, uint32_t *ow, uint32
         px = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
         if (!px) return false;
     }
+    // GetImage HBITMAPs carry straight alpha: unpremultiplying them clips edge pixels to white.
     bool any_alpha = false;
     for (uint32_t y = 0; y < h; y++) {
         const uint8_t *srow = bits + (size_t)(topdown ? y : (h - 1u - y)) * stride;
@@ -573,8 +574,6 @@ static bool sbw_hbitmap_to_rgba(HBITMAP hbm, uint8_t **out, uint32_t *ow, uint32
     }
     if (!any_alpha) {
         for (size_t i = 0; i < (size_t)w * (size_t)h; i++) px[i * 4u + 3u] = 255u;
-    } else {
-        sbw_unpremultiply(px, (size_t)w * (size_t)h);
     }
     *out = px;
     *ow = w;

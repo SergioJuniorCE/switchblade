@@ -585,7 +585,7 @@ priv fn ctl_dispatch_offline(home: str, raw_json: str) -> str needs { AppService
             let links = merge_quicklinks_tsv(load_quicklinks_tsv_raw(home))
             let snips = load_snippet_store(home)
             let rates = rates_decode_cache_tsv(load_rates_cache_tsv(home)).table
-            let ctx = RootQueryContext { now_s: now_epoch_s(), tz_offset_s: 0, limit: ctl_search_limit(req), dt_memo: memo }
+            let ctx = RootQueryContext { now_s: now_epoch_s(), tz_offset_s: host_tz_offset_s(), limit: ctl_search_limit(req), dt_memo: memo }
             let rows = build_root_rows_borrowed(
                 CatalogIndex.new(), SearchIndex.from_entries([]), builtin_commands(), [],
                 links, snips.items, [], [], [], [], [], rates, UsageStore.new(), OverrideStore.new(), q, SearchScope.Root, ctx,

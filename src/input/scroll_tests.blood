@@ -111,6 +111,13 @@ test "one key decoder names every navigation chord: ⌘↑/⌘↓ ends, ⌥↑/�
     assert NavStep.for_key('j', KeyMods { alt: true, ctrl: true }) == Option<NavStep>.None
     assert NavStep.for_key(KEY_LEFT, cmd) == Option<NavStep>.None
     assert NavStep.for_key(KEY_RETURN, cmd) == Option<NavStep>.None
+    assert NavStep.for_key_on('p', ctrl, Platform.Windows) == Option<NavStep>.None
+    assert NavStep.for_key_on('n', ctrl, Platform.Windows) == Option<NavStep>.None
+    assert NavStep.for_key_on('k', ctrl, Platform.Windows) == Option<NavStep>.None
+    assert NavStep.for_key_on('j', ctrl, Platform.Windows) == Option<NavStep>.None
+    assert NavStep.for_key_on('p', ctrl, Platform.Linux) == Option<NavStep>.Some(NavStep.Up)
+    assert NavStep.for_key_on(KEY_HOME, cmd, Platform.Windows) == Option<NavStep>.Some(NavStep.Top)
+    assert NavStep.for_key_on(KEY_END, cmd, Platform.Windows) == Option<NavStep>.Some(NavStep.Bottom)
 }
 
 test "⌘↑ and ⌘↓ jump a list to its ends and ⌥↑ and ⌥↓ page it, exactly as Home, End and the Page keys do" {
@@ -433,7 +440,12 @@ test "Clipboard keeps a short top fade under its filters and a divider with two 
     assert rows.y == lv.top - SCROLL_FRINGE
     view_emit_list_edge_blur(mut vs, lv, CLIP_SPLIT_X - SCROLLBAR_X_INSET, sy, panel)
     let band = std.simd.f32x4.to_array(vs.buffers.quads[1].rect)
-    assert band[1] == rows.y && band[3] == 2.0 * SCROLL_FRINGE
+    assert band[1] == rows.y && band[3] == SCROLL_FRINGE + SCROLL_CHROME_FEATHER
+    // Clear of the filter chips (56..78) even during a short scroll, and absent at rest.
+    assert lv.clip(SCROLL_FRINGE, 0.0, CLIP_SPLIT_X).y == lv.top - SCROLL_FRINGE
+    vs.buffers.clear()
+    view_emit_list_edge_blur(mut vs, lv, CLIP_SPLIT_X - SCROLLBAR_X_INSET, 0.0, panel)
+    assert vs.buffers.quads.len() == 1
 
     vs.buffers.clear()
     view_emit_split_divider(mut vs, lv.top, panel)

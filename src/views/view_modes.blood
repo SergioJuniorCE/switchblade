@@ -188,14 +188,15 @@ priv fn render_emoji_view(
             EmptyState { symbol: "plus.square.on.square", headline: "Add these emoji to your combo", message: "Press ↵ to append them to the draft above" }
         } else {
             let rem = EmojiDraftState.remaining(draft)
+            let save_key = if vs.linux_keys { "Ctrl+↵" } else { "⌘↵" }
             let msg = if rem == 0 {
-                "Press ⌘↵ to save it, or remove an emoji first"
+                "Press $save_key to save it, or remove an emoji first"
             } else if draft.items.len() == 0 {
                 "Paste up to ${EMOJI_COMBO_MAX_GLYPHS} emoji to add them"
             } else if rem == 1 {
-                "Only 1 slot left — trim the search or press ⌘↵ to save"
+                "Only 1 slot left — trim the search or press $save_key to save"
             } else {
-                "Only $rem slots left — trim the search or press ⌘↵ to save"
+                "Only $rem slots left — trim the search or press $save_key to save"
             }
             EmptyState { symbol: if rem == 0 { "checkmark.circle" } else { "plus.square.on.square" }, headline: "Combo holds up to ${EMOJI_COMBO_MAX_GLYPHS} emoji", message: msg }
         }
@@ -400,7 +401,7 @@ priv fn render_camera_view(
             vm_emit_cam_pill(mut vs, act_r, 15.0, full_clip)
         }
         view_ink_text(mut vs, snap_r.offset(101.0, 5.0).with_w(50.0).with_h(20.0), full_clip, "Actions", TYPE_UI, 1, 2 | RUN_OV, Ink.Title, State.Selected)
-        let mod_lbl = if platform.is_windows() { "Ctrl" } else { "⌘" }
+        let mod_lbl = if !platform.is_macos() { "Ctrl" } else { "⌘" }
         let mod_w: f32 = if platform.is_windows() { 30.0 } else { 20.0 }
         vm_emit_cam_keycap(mut vs, right_x + 158.0, pill_y + 5.5, mod_w, mod_lbl, full_clip)
         vm_emit_cam_keycap(mut vs, right_x + 158.0 + mod_w + 3.0, pill_y + 5.5, 20.0, "K", full_clip)

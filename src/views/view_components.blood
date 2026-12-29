@@ -440,7 +440,7 @@ priv fn view_emit_keycap(mut vs: LauncherViewState, x: f32, y: f32, w: f32, labe
 priv fn view_key_label(linux: bool, k: str) -> str {
     if !linux { return k.clone() }
     if std.os.windows() { return windows_key_label(k) }
-    if k == "⌘" { "Ctrl" } else if k == "⌥" { "Alt" } else { k.clone() }
+    if k == "⌘" || k == "Ctrl+" { "Ctrl" } else if k == "⌥" { "Alt" } else if k == "⇧" { "Shift" } else { k.clone() }
 }
 
 /// A shortcut as small keycaps ending at `right_x` on quad layer `layer` (`⌘⇧C` as ⌘ ⇧ C, `⌥Space` as

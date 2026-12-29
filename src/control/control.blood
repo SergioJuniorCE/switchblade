@@ -92,7 +92,7 @@ priv fn ctl_parse_mode(raw: str) -> Option<ViewMode> {
 @derive(Eq, Copy)
 pub enum ControlOp {
     Status, Inspect, Screenshot, LogsTail, Quit, Show, Hide, Pin, ReloadShaders, Reload, DevSet,
-    Mode, Toast, ActiveTab, Search, Run,
+    Mode, Toast, ActiveTab, Search, Run, OpenUrl, Commands,
     QuicklinksList, QuicklinksAdd, QuicklinksRemove, QuicklinksSaveTab,
     SnippetsList, SnippetsAdd, SnippetsRemove, OpenCodeUrl, OpenCodePassword, AiModel, Unknown,
 }
@@ -106,7 +106,8 @@ priv fn control_parse_op(op: str) -> ControlOp {
         "pin" => ControlOp.Pin, "reload_shaders" | "reload-shaders" => ControlOp.ReloadShaders,
         "reload" => ControlOp.Reload, "dev.set" => ControlOp.DevSet, "mode" => ControlOp.Mode,
         "toast" => ControlOp.Toast, "active_tab" => ControlOp.ActiveTab, "search" => ControlOp.Search,
-        "run" => ControlOp.Run, "quicklinks.list" => ControlOp.QuicklinksList,
+        "run" => ControlOp.Run, "open_url" | "open-url" | "open" => ControlOp.OpenUrl,
+        "commands" => ControlOp.Commands, "quicklinks.list" => ControlOp.QuicklinksList,
         "quicklinks.add" => ControlOp.QuicklinksAdd, "quicklinks.remove" => ControlOp.QuicklinksRemove,
         "quicklinks.save_tab" => ControlOp.QuicklinksSaveTab, "snippets.list" => ControlOp.SnippetsList,
         "snippets.add" => ControlOp.SnippetsAdd, "snippets.remove" => ControlOp.SnippetsRemove,
@@ -474,6 +475,8 @@ priv fn ctl_dispatch_live(
             app_exec_ctl_root_row(mut st, mut vs, host, top, aff_q, now_ns)
             ctl_run_reply_json(snap, st.visible)
         }
+        ControlOp.OpenUrl => ctl_open_url_reply(mut st, mut vs, host, json_str(req, "url"), now_ns),
+        ControlOp.Commands => ctl_ok_json(deep_link_catalog_json(st.platform)),
         ControlOp.QuicklinksList => ctl_ok_json(ctl_quicklinks_list_json(st.catalog.quicklinks)),
         ControlOp.QuicklinksAdd | ControlOp.QuicklinksRemove | ControlOp.QuicklinksSaveTab => {
             let m = ctl_mutate_quicklinks(st.catalog.quicklinks, parsed_op, req, st.home, st.is_live(), host, st.run_mode())
@@ -592,9 +595,10 @@ priv fn ctl_dispatch_offline(home: str, raw_json: str) -> str needs { AppService
             )
             ctl_ok_json(ctl_rows_json(rows))
         }
+        ControlOp.Commands => ctl_ok_json(deep_link_catalog_json(Platform.detect())),
         ControlOp.Inspect | ControlOp.Screenshot | ControlOp.LogsTail | ControlOp.Quit
             | ControlOp.Show | ControlOp.Hide | ControlOp.Pin | ControlOp.Reload | ControlOp.ReloadShaders | ControlOp.DevSet
-            | ControlOp.Mode | ControlOp.Toast | ControlOp.Run | ControlOp.Unknown => {
+            | ControlOp.Mode | ControlOp.Toast | ControlOp.Run | ControlOp.OpenUrl | ControlOp.Unknown => {
             ctl_err_json("Switchblade is not running — launch Switchblade.app or --headless-daemon to run '$op_str'")
         }
     }

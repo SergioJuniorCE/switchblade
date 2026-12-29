@@ -257,8 +257,11 @@ typedef struct CtlPending {
     size_t resp_len;
     bool taken;
     bool replied;
+    bool fire_and_forget;
     struct CtlPending *next;
 } CtlPending;
+
+#define CTL_MAX_QUEUED_URLS 16
 
 static pthread_mutex_t g_ctl_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_ctl_cv = PTHREAD_COND_INITIALIZER;
@@ -270,6 +273,45 @@ static bool            g_ctl_running = false;
 static uint64_t        g_ctl_next_id = 1u;
 static CtlPending     *g_ctl_head = NULL;
 static uint64_t        g_ctl_host = 0uLL;
+static int             g_ctl_queued_urls = 0;
+
+// Queue an OS-delivered deep-link JSON request (`id == 0`, no socket waiter). Works before
+// `ctl_start` so cold-launch URLs are preserved, and caps pending entries to prevent floods.
+bool switchblade_ctl_enqueue_url(const char *json, size_t len) {
+    if (!json || len == 0 || len >= CTL_MAX_REQ) return false;
+    char *copy = g2_dup_nul_bytes((const uint8_t *)json, (uint64_t)len);
+    if (!copy) return false;
+    CtlPending *node = (CtlPending *)calloc(1, sizeof(CtlPending));
+    if (!node) { free(copy); return false; }
+    node->id = 0uLL;
+    node->req = copy;
+    node->req_len = len;
+    node->fire_and_forget = true;
+    pthread_mutex_lock(&g_ctl_mu);
+    if (g_ctl_queued_urls >= CTL_MAX_QUEUED_URLS) {
+        pthread_mutex_unlock(&g_ctl_mu);
+        free(copy);
+        free(node);
+        return false;
+    }
+    if (!g_ctl_head) {
+        g_ctl_head = node;
+    } else {
+        CtlPending *cur = g_ctl_head;
+        while (cur->next) cur = cur->next;
+        cur->next = node;
+    }
+    g_ctl_queued_urls++;
+    pthread_mutex_unlock(&g_ctl_mu);
+    return true;
+}
+
+bool switchblade_ctl_has_pending_url(void) {
+    pthread_mutex_lock(&g_ctl_mu);
+    bool any = g_ctl_queued_urls > 0;
+    pthread_mutex_unlock(&g_ctl_mu);
+    return any;
+}
 
 static bool ctl_write_all(int fd, const char *buf, size_t len) {
     size_t off = 0;
@@ -562,23 +604,34 @@ uint64_t switchblade_mac_ctl_take(uint64_t host, uint8_t *buf, uint64_t cap) {
     (void)host;
     if (!buf || cap < 32) return 0;
     pthread_mutex_lock(&g_ctl_mu);
-    CtlPending *cur = g_ctl_head;
-    while (cur && cur->taken) cur = cur->next;
+    CtlPending **pp = &g_ctl_head;
+    while (*pp && (*pp)->taken) pp = &(*pp)->next;
+    CtlPending *cur = *pp;
     if (!cur) {
         pthread_mutex_unlock(&g_ctl_mu);
         return 0;
     }
     cur->taken = true;
     int hdr = snprintf((char *)buf, (size_t)cap, "%llu\t", (unsigned long long)cur->id);
-    if (hdr < 0 || (uint64_t)hdr >= cap) {
-        pthread_mutex_unlock(&g_ctl_mu);
-        return 0;
+    uint64_t out_len = 0;
+    if (hdr >= 0 && (uint64_t)hdr < cap) {
+        size_t avail = (size_t)cap - (size_t)hdr;
+        size_t n = g2_utf8_floor((const uint8_t *)cur->req, cur->req_len, avail);
+        memcpy(buf + hdr, cur->req, n);
+        out_len = (uint64_t)hdr + (uint64_t)n;
     }
-    size_t avail = (size_t)cap - (size_t)hdr;
-    size_t n = g2_utf8_floor((const uint8_t *)cur->req, cur->req_len, avail);
-    memcpy(buf + hdr, cur->req, n);
+    CtlPending *to_free = NULL;
+    if (cur->fire_and_forget) {
+        *pp = cur->next;
+        if (g_ctl_queued_urls > 0) g_ctl_queued_urls--;
+        to_free = cur;
+    }
     pthread_mutex_unlock(&g_ctl_mu);
-    return (uint64_t)hdr + (uint64_t)n;
+    if (to_free) {
+        free(to_free->req);
+        free(to_free);
+    }
+    return out_len;
 }
 
 uint64_t switchblade_mac_ctl_reply(uint64_t host, uint64_t req_id, const uint8_t *resp, uint64_t resp_len) {
@@ -642,6 +695,18 @@ uint64_t switchblade_mac_ctl_stop(uint64_t host) {
         if (wake_w >= 0) close(wake_w);
         pthread_mutex_lock(&g_ctl_mu);
         while (g_ctl_inflight > 0) pthread_cond_wait(&g_ctl_cv, &g_ctl_mu);
+        CtlPending **pp = &g_ctl_head;
+        while (*pp) {
+            if ((*pp)->fire_and_forget) {
+                CtlPending *dead = *pp;
+                *pp = dead->next;
+                free(dead->req);
+                free(dead);
+            } else {
+                pp = &(*pp)->next;
+            }
+        }
+        g_ctl_queued_urls = 0;
         pthread_mutex_unlock(&g_ctl_mu);
         if (sock_path[0] != '\0') unlink(sock_path);
     }

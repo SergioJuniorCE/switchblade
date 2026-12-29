@@ -154,6 +154,7 @@ uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_q4, 
     if (d->headless) return 1uLL;
 
     gui2_notify_install_delegate();
+    switchblade_url_attach(host);
 
     @autoreleasepool {
         ax_init_global_timeout();
@@ -376,6 +377,7 @@ uint64_t switchblade_mac_detach_panel(uint64_t host) {
     if (atomic_load(&g_active_host) == d->host) atomic_store(&g_active_host, 0uLL);
 
     if (!d->headless) {
+        switchblade_url_detach(host);
         @autoreleasepool {
             (void)switchblade_mac_set_menu_bar_visible(host, 0uLL);
             NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];

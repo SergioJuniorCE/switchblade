@@ -78,7 +78,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
     let first_run = onboarding_first_run(FirstRunCheck {
         offscreen,
         dev_mode,
-        explicit_mode: options.has_explicit_mode,
+        explicit_mode: options.has_explicit_mode || options.startup_url.len() > 0,
         overrides_raw_len: overrides_present,
         usage_raw_len: usage_raw.len(),
         done: overrides.onboarding_done,
@@ -445,6 +445,11 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
     if dev_session_load(st.rt.dev_session.path) is .Some(snap) {
         st.panel.pending_show = false
         app_dev_session_restore(mut st, mut vs, host, snap, options.has_explicit_mode)
+    }
+    if options.startup_url.len() > 0 {
+        if app_handle_deep_link_url(mut st, mut vs, host, options.startup_url, std.sys.Clock.now()) is .Err(err) {
+            app_log(mut st.logs, "switchblade: ignored startup deep link: ${deep_link_error_text(err)}")
+        }
     }
     LauncherViewState.settle_motion(mut vs)
     (st, vs)

@@ -10,6 +10,8 @@ commands:
   mode <name> [--reveal]        switch active view mode silently (pass --reveal to show)
   search <query>                ranked Root search results as JSON
   run <command|app> [--reveal]  invoke a command, app, or quicklink
+  open <switchblade://...>      open a deep link (same policy as OS URL events)
+  commands                      list view, command, and Settings tab IDs as JSON
   toast <message> [--reveal]    set status toast text
   logs [--limit N] [--clear]    tail in-memory diagnostic ring buffer
   show | hide | quit            show/hide panel or cleanly stop daemon
@@ -122,12 +124,70 @@ priv fn ctl_send_to_or_offline(home: str, explicit_sock: str, req_json: str) -> 
     }
 }
 
-/// Drain pending control requests from the Unix socket inside the main event loop.
-priv fn app_handle_control_requests(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+/// Dispatch one OS-delivered fire-and-forget request (`req_id == 0`).
+/// Restricted strictly to `ControlOp.OpenUrl` so an OS URL event can never reach other control ops.
+/// When `suppress_initial_show` is true (cold launch before frame 0), a background or rejected URL
+/// cancels the deferred initial panel show so `open -g` does not flash the launcher open.
+priv fn app_handle_os_url_request(
+    mut st: LauncherState,
+    mut vs: LauncherViewState,
+    host: HostHandle,
+    body: str,
+    now_ns: u64,
+    suppress_initial_show: bool,
+) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    let req = match json_parse(body) {
+        .Some(r) => r
+        .None => {
+            host_log(mut st.logs, "switchblade: ignored malformed OS URL event")
+            return ()
+        }
+    }
+    if !(control_parse_op(json_str(req, "op")) is ControlOp.OpenUrl) {
+        host_log(mut st.logs, "switchblade: refused non-open_url OS event")
+        return ()
+    }
+    let raw_url = json_str(req, "url")
+    let link = match deep_link_parse(raw_url, DeepLinkParseOptions { allow_dev_scheme: st.rt.dev_mode }) {
+        .Ok(l) => l
+        .Err(err) => {
+            if suppress_initial_show && st.panel.pending_show {
+                st.visible = false
+                st.panel.pending_show = false
+            }
+            host_log(mut st.logs, "switchblade: ignored deep link: ${deep_link_error_text(err)}")
+            return ()
+        }
+    }
+    if suppress_initial_show && st.panel.pending_show && !link.needs_panel() {
+        st.visible = false
+        st.panel.pending_show = false
+    }
+    if app_dispatch_deep_link(mut st, mut vs, host, link, now_ns) is .Err(err) {
+        if suppress_initial_show && st.panel.pending_show {
+            st.visible = false
+            st.panel.pending_show = false
+        }
+        host_log(mut st.logs, "switchblade: ignored deep link: ${deep_link_error_text(err)}")
+    }
+}
+
+/// Drain pending control requests from the Unix socket (and OS-delivered URL events with `req_id == 0`).
+priv fn app_drain_control_requests(
+    mut st: LauncherState,
+    mut vs: LauncherViewState,
+    host: HostHandle,
+    now_ns: u64,
+    suppress_initial_show: bool,
+) needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let processed: u64 = 0
     while processed < 16 {
         let (req_id, body) = host_ctl_take(host) ?? break ()
         processed = processed + 1
+        if req_id == 0 {
+            app_handle_os_url_request(mut st, mut vs, host, body, now_ns, suppress_initial_show)
+            continue
+        }
         if json_parse(body) is .Some(req) && control_parse_op(json_str(req, "op")) is ControlOp.Reload {
             if ControlSocket.hot_request(req_id, json_str(req, "path")) {
                 break ()
@@ -138,10 +198,44 @@ priv fn app_handle_control_requests(mut st: LauncherState, mut vs: LauncherViewS
     }
 }
 
+/// Drain pending control requests inside the main event loop.
+priv fn app_handle_control_requests(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    app_drain_control_requests(mut st, mut vs, host, now_ns, false)
+}
+
+/// Forward a validated CLI `switchblade://` URL to an already-running daemon over `control.sock`.
+/// Returns `.Some(exit_code)` when handled (or when an explicit `--socket` could not be reached),
+/// or `.None` when no daemon is running so the caller should start Switchblade and handle it at boot.
+priv fn cli_try_forward_startup_url(home: str, explicit_sock: str, raw_url: str) -> Option<u8> needs { ControlSocket, std.os.Libc, std.sys.Env } {
+    let sock = if explicit_sock.len() > 0 { explicit_sock.clone() } else { ctl_socket_path(home) }
+    let req = ctl_req_json("open_url", CtlOpenUrlArgs { url: raw_url.clone() })
+    match host_ctl_call(sock, req) {
+        .Some(resp) => {
+            if ctl_response_is_ok(resp) {
+                .Some(0)
+            } else {
+                let msg = match json_parse(resp) {
+                    .Some(v) => json_str(v, "error")
+                    .None => "failed to open URL"
+                }
+                let text = if msg.len() > 0 { msg } else { "failed to open URL" }
+                let _ = std.os.eprint("switchblade: $text\n") ?? ()
+                .Some(1)
+            }
+        }
+        .None => if explicit_sock.len() > 0 {
+            let _ = std.os.eprint("switchblade: failed to connect to control socket: $sock\n") ?? ()
+            .Some(1)
+        } else {
+            .None
+        }
+    }
+}
+
 priv fn cli_is_subcommand_word(w: str) -> bool {
     match w {
         "mcp" | "ctl" | "ai-model" | "status" | "state" | "inspect" | "screenshot" | "logs" | "quit" => true,
-        "show" | "hide" | "pin" | "reload" | "reload-shaders" | "active-tab" | "mode" | "toast" | "search" | "run" | "quicklinks" | "snippets" | "ext" | "extensions" => true,
+        "show" | "hide" | "pin" | "reload" | "reload-shaders" | "active-tab" | "mode" | "toast" | "search" | "run" | "open" | "commands" | "quicklinks" | "snippets" | "ext" | "extensions" => true,
         _ => false,
     }
 }
@@ -262,6 +356,14 @@ priv fn cli_exec_subcommand(sub_args: Vec<str>, home: str, sock: str) -> u8 need
     if cmd == "run" {
         return cli_print_ctl(home, sock, ctl_req_json("run", CtlRunArgs { command: cli_join_from(sub_args, 1), reveal: cli_has_flag(sub_args, 1, "--reveal") }))
     }
+    if cmd == "open" {
+        if sub_args.len() != 2 {
+            let _ = std.os.eprint("usage: switchblade open <switchblade://...>\n") ?? ()
+            return 2
+        }
+        return cli_print_ctl(home, sock, ctl_req_json("open_url", CtlOpenUrlArgs { url: sub_args[1].clone() }))
+    }
+    if cmd == "commands" { return cli_print_ctl(home, sock, ctl_op_req_json("commands")) }
     if cmd == "quicklinks" {
         let sub = if sub_args.len() >= 2 { sub_args[1].clone() } else { "list" }
         if sub == "list" { return cli_print_ctl(home, sock, ctl_op_req_json("quicklinks.list")) }

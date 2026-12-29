@@ -33,6 +33,7 @@ Package {
                 "mac/ext_mac.m",
                 "mac/update_mac.m",
                 "mac/ctl_mac.m",
+                "mac/url_mac.m",
                 "mac/hot_mac.m",
                 "mac/dict_mac.m",
                 "mac/notify_mac.m",

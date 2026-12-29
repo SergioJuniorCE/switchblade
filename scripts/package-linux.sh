@@ -95,10 +95,11 @@ cat > "$root/usr/$desktop" <<'EOF'
 Type=Application
 Name=Switchblade
 Comment=Fast native launcher
-Exec=switchblade
+Exec=switchblade %u
 Icon=switchblade
 Terminal=false
 Categories=Utility;
+MimeType=x-scheme-handler/switchblade;
 StartupNotify=false
 StartupWMClass=switchblade
 EOF
@@ -229,7 +230,8 @@ if [ "$deb_ver" != "$expected" ]; then
   echo "package-linux.sh: deb binary version mismatch: got '$deb_ver', expected '$expected'" >&2
   exit 1
 fi
-grep -Fxq "Exec=switchblade" "$work/installed/usr/$desktop"
+grep -Fxq "Exec=switchblade %u" "$work/installed/usr/$desktop"
+grep -Fxq "MimeType=x-scheme-handler/switchblade;" "$work/installed/usr/$desktop"
 cmp "$root/usr/$copyright" "$work/installed/usr/$copyright"
 
 ls -lh "$stem.AppImage" "$stem.deb" "$stem.rpm"

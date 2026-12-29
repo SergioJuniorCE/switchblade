@@ -11,6 +11,7 @@ pub struct CtlLogsArgs { pub limit: u32 = 50, pub clear: bool = false }
 @derive(std.Json) pub struct CtlModeArgs { pub mode: str, pub reveal: bool = false }
 @derive(std.Json) pub struct CtlSearchArgs { pub query: str, pub limit: u32 = 10 }
 @derive(std.Json) pub struct CtlRunArgs { pub command: str, pub reveal: bool = false }
+@derive(std.Json) pub struct CtlOpenUrlArgs { pub url: str }
 @derive(std.Json) pub struct CtlToastArgs { pub message: str, pub reveal: bool = false }
 @derive(std.Json) pub struct CtlQuicklinkAddArgs { pub keyword: str, pub url: str, pub name: str = "", pub symbol: str = "", pub app: str = "" }
 @derive(std.Json) pub struct CtlKeywordArgs { pub keyword: str }

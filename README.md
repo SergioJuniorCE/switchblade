@@ -66,6 +66,7 @@ To contribute, read [AGENTS.md](AGENTS.md) and open a pull request against `dev`
 
 ## Docs
 
+- [Deep links](docs/DEEP-LINKS.md)
 - [Extensions](docs/EXTENSIONS.md)
 - [WebAssembly plugins](docs/PLUGINS.md)
 - [Moving from Raycast or Alfred](docs/MIGRATING-FROM-RAYCAST.md)

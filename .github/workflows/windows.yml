@@ -21,10 +21,14 @@ defaults:
 
 jobs:
   build-windows:
-    name: Windows x64 (build, C23 host tests, Blood tests, smoke)
+    name: Windows x64 (${{ matrix.shard && format('Blood tests {0}', matrix.shard) || 'build, C23 host tests, smoke' }})
     runs-on: windows-2025
-    # Cold builds can take seven minutes before the full test suite starts.
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The empty shard builds and smoke-tests the app. The others split the Blood suite.
+        shard: ["", "1/4", "2/4", "3/4", "4/4"]
     steps:
       - name: Configure Git LF line endings
         shell: pwsh
@@ -71,6 +75,7 @@ jobs:
         run: bash scripts/install-toolchain.sh windows-x86_64
 
       - name: Style lint, DXIL check, and Blood lint
+        if: ${{ !matrix.shard }}
         run: |
           set -euo pipefail
           bash scripts/style-lint.sh
@@ -80,14 +85,17 @@ jobs:
           bash scripts/store.sh dead
 
       - name: Standalone Windows C23 host tests
+        if: ${{ !matrix.shard }}
         run: bash scripts/test-win-host.sh
 
       - name: Build switchblade.exe and switchblade.com
+        if: ${{ !matrix.shard }}
         env:
           SWITCHBLADE_RUN_TESTS: "0"
         run: bash scripts/build-windows.sh --release -o "$RUNNER_TEMP/out/switchblade.exe"
 
       - name: Smoke test CLI, motion trace, and headless D3D12 render
+        if: ${{ !matrix.shard }}
         run: |
           set -euo pipefail
           out="$(cygpath -u "$RUNNER_TEMP")/out"
@@ -97,7 +105,9 @@ jobs:
           "$out/switchblade.com" --demo --headless-render "$(cygpath -w "$out/root.png")"
           test -s "$out/root.png"
 
-      - name: Run Blood test suite
+      - name: Run Blood test shard
+        if: ${{ matrix.shard }}
         env:
           BLOOD_TEST_PROFILE: "1"
+          SWITCHBLADE_TEST_SHARD: ${{ matrix.shard }}
         run: bash scripts/test.sh

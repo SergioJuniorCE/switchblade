@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Usage: scripts/test.sh [blood test args]
+# SWITCHBLADE_TEST_SHARD=2/4 runs every fourth file of the full suite, starting at the second.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -36,5 +38,18 @@ else
     TESTS+=("$f")
   done < <(find src -name '*_tests.blood' -type f | sort)
   TESTS+=(libs/ui{,_*}/*_tests.blood libs/plugin{,-*}/*_tests.blood)
+  if [ -n "${SWITCHBLADE_TEST_SHARD:-}" ]; then
+    if ! [[ "$SWITCHBLADE_TEST_SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
+      [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ] || [ "${BASH_REMATCH[2]}" -gt "${#TESTS[@]}" ]; then
+      echo "test.sh: SWITCHBLADE_TEST_SHARD must be INDEX/COUNT, such as 2/4 (got '$SWITCHBLADE_TEST_SHARD')." >&2
+      exit 2
+    fi
+    SHARD=()
+    for ((i = BASH_REMATCH[1] - 1; i < ${#TESTS[@]}; i += BASH_REMATCH[2])); do
+      SHARD+=("${TESTS[i]}")
+    done
+    echo "test.sh: shard $SWITCHBLADE_TEST_SHARD, ${#SHARD[@]} of ${#TESTS[@]} test files"
+    TESTS=("${SHARD[@]}")
+  fi
   "$BLOOD" --db "$DB" --format=tty test "${TESTS[@]}"
 fi

@@ -196,6 +196,16 @@ priv fn wx_us_state_name(abbr_lower: str) -> str {
     ""
 }
 
+priv const WX_ACCENTS: [(str, str); 52] = [
+    ("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"), ("ä", "a"), ("å", "a"), ("Á", "a"), ("À", "a"), ("Â", "a"), ("Ã", "a"), ("Ä", "a"), ("Å", "a"),
+    ("ç", "c"), ("Ç", "c"),
+    ("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("É", "e"), ("È", "e"), ("Ê", "e"), ("Ë", "e"),
+    ("í", "i"), ("ì", "i"), ("î", "i"), ("ï", "i"), ("Í", "i"), ("Ì", "i"), ("Î", "i"), ("Ï", "i"),
+    ("ñ", "n"), ("Ñ", "n"),
+    ("ó", "o"), ("ò", "o"), ("ô", "o"), ("õ", "o"), ("ö", "o"), ("ø", "o"), ("Ó", "o"), ("Ò", "o"), ("Ô", "o"), ("Õ", "o"), ("Ö", "o"), ("Ø", "o"),
+    ("ú", "u"), ("ù", "u"), ("û", "u"), ("ü", "u"), ("Ú", "u"), ("Ù", "u"), ("Û", "u"), ("Ü", "u"),
+]
+
 /// Lowercase, trim, and fold the common Latin diacritics used in city/region names so ASCII queries
 /// like `"sao paulo"` or `"bogota"` match `"São Paulo"` and `"Bogotá"`.
 priv fn wx_norm(s: str) -> str {
@@ -204,16 +214,8 @@ priv fn wx_norm(s: str) -> str {
         if low.byte(i) >= 0x80 { break true }
     } else { false }
     if !non_ascii { return low }
-    let out = std.text.replace(low, "ã", "a")
-    out = std.text.replace(out, "á", "a")
-    out = std.text.replace(out, "é", "e")
-    out = std.text.replace(out, "í", "i")
-    out = std.text.replace(out, "ó", "o")
-    out = std.text.replace(out, "ú", "u")
-    out = std.text.replace(out, "ü", "u")
-    out = std.text.replace(out, "î", "i")
-    out = std.text.replace(out, "Î", "i")
-    out = std.text.replace(out, "ñ", "n")
+    let out = low
+    for (accented, plain) in WX_ACCENTS { out = std.text.replace(out, accented, plain) }
     out
 }
 

@@ -1,0 +1,421 @@
+/// Offline city, region and country names for world clocks, including Spanish names. `dt_zone` tries its own table first.
+namespace switchblade
+
+/// One row per IANA zone: standard UTC offset, daylight-saving rule, then `|`-separated places.
+/// Each place is its display name followed by `=`-separated aliases, without accents.
+/// shortcut: Cuba (US rule) and Lebanon (EU rule) change clocks a few hours off, add their own rules if that matters.
+priv const DT_CITIES: [(i64, DtRule, str); 200] = [
+    // Pacific/Pago_Pago
+    (-39600, DtRule.Fixed, "Pago Pago=American Samoa"),
+    // America/Los_Angeles
+    (-28800, DtRule.Us, "Sacramento|San Jose|Oakland|Fresno|Long Beach|Bakersfield|Anaheim|Santa Barbara|Palo Alto|Berkeley|Spokane|Tacoma|Reno|Nevada|Eugene"),
+    // America/Tijuana
+    (-28800, DtRule.Us, "Tijuana|Mexicali|Ensenada|Baja California|Rosarito|Tecate"),
+    // America/Vancouver
+    (-25200, DtRule.Fixed, "Victoria|British Columbia|Kelowna|Whistler|Surrey"),
+    // America/Whitehorse
+    (-25200, DtRule.Fixed, "Whitehorse|Yukon"),
+    // America/Denver
+    (-25200, DtRule.Us, "Albuquerque|New Mexico|Santa Fe|El Paso|Boulder|Colorado Springs|Cheyenne|Wyoming|Billings|Montana"),
+    // America/Boise
+    (-25200, DtRule.Us, "Boise|Idaho"),
+    // America/Ciudad_Juarez
+    (-25200, DtRule.Us, "Ciudad Juarez=Juarez"),
+    // America/Phoenix
+    (-25200, DtRule.Fixed, "Tucson|Mesa|Scottsdale|Tempe"),
+    // America/Hermosillo
+    (-25200, DtRule.Fixed, "Hermosillo=Sonora|Ciudad Obregon=Obregon|Nogales|Guaymas|Navojoa|San Luis Rio Colorado"),
+    // America/Mazatlan
+    (-25200, DtRule.Fixed, "Mazatlan|Culiacan|Sinaloa|Los Mochis|La Paz BCS|Los Cabos=Cabo San Lucas=Cabo=San Jose del Cabo|Baja California Sur|Tepic|Nayarit"),
+    // America/Edmonton
+    (-21600, DtRule.Fixed, "Edmonton|Alberta|Banff|Red Deer"),
+    // America/Chicago
+    (-21600, DtRule.Us, "San Antonio|Fort Worth|New Orleans|Louisiana|Baton Rouge|Memphis|Nashville|Tennessee|Milwaukee|Wisconsin|Madison|Minneapolis|Minnesota|Saint Paul=St Paul|Kansas City|St Louis=Saint Louis|Missouri|Oklahoma City=Oklahoma|Tulsa|Omaha|Nebraska|Des Moines|Iowa|Little Rock|Arkansas|Birmingham AL|Alabama|Mississippi|Illinois|Wichita|Kansas|Corpus Christi|Laredo|McAllen"),
+    // America/Matamoros
+    (-21600, DtRule.Us, "Matamoros|Reynosa|Nuevo Laredo"),
+    // America/Winnipeg
+    (-18000, DtRule.Fixed, "Winnipeg|Manitoba"),
+    // America/Regina
+    (-21600, DtRule.Fixed, "Regina|Saskatchewan|Saskatoon"),
+    // America/Mexico_City
+    (-21600, DtRule.Fixed, "Mexico City=CDMX=Ciudad de Mexico=DF|Guadalajara|Jalisco|Zapopan|Puebla|Toluca|Leon|Guanajuato|Irapuato|Celaya|Queretaro|San Luis Potosi|Aguascalientes|Morelia|Michoacan|Oaxaca|Acapulco|Guerrero|Cuernavaca|Morelos|Veracruz|Xalapa=Jalapa|Tuxtla Gutierrez|Chiapas|San Cristobal de las Casas|Villahermosa|Tabasco|Zacatecas|Pachuca|Hidalgo|Tlaxcala|Colima|Manzanillo|San Miguel de Allende"),
+    // America/Bahia_Banderas
+    (-21600, DtRule.Fixed, "Puerto Vallarta|Nuevo Vallarta|Sayulita"),
+    // America/Monterrey
+    (-21600, DtRule.Fixed, "Monterrey|Nuevo Leon|Saltillo|Coahuila|Torreon|Durango|Tampico|Ciudad Victoria|Tamaulipas"),
+    // America/Chihuahua
+    (-21600, DtRule.Fixed, "Chihuahua"),
+    // America/Merida
+    (-21600, DtRule.Fixed, "Merida|Yucatan|Campeche"),
+    // America/Guatemala
+    (-21600, DtRule.Fixed, "Guatemala=Guatemala City=Ciudad de Guatemala|Antigua Guatemala"),
+    // America/El_Salvador
+    (-21600, DtRule.Fixed, "San Salvador=El Salvador"),
+    // America/Tegucigalpa
+    (-21600, DtRule.Fixed, "Honduras=Tegucigalpa|San Pedro Sula"),
+    // America/Managua
+    (-21600, DtRule.Fixed, "Nicaragua=Managua"),
+    // America/Costa_Rica
+    (-21600, DtRule.Fixed, "San Jose Costa Rica"),
+    // America/Belize
+    (-21600, DtRule.Fixed, "Belize=Belice"),
+    // America/Cancun
+    (-18000, DtRule.Fixed, "Cancun|Playa del Carmen|Tulum|Cozumel|Chetumal|Quintana Roo"),
+    // America/New_York
+    (-18000, DtRule.Us, "New York=Nueva York|Brooklyn|Manhattan|Queens|Buffalo|Pittsburgh|Pennsylvania|Orlando|Tampa|Jacksonville|Fort Lauderdale|Tallahassee|Charlotte|North Carolina|Raleigh|South Carolina|Charleston|Savannah|Baltimore|Maryland|Virginia|Richmond|Newark|New Jersey|Jersey City|Connecticut|Hartford|New Haven|Rhode Island|Massachusetts|Cambridge MA|New Hampshire|Vermont|Maine|Delaware|Cleveland|Cincinnati|Columbus|Ohio|West Virginia"),
+    // America/Kentucky/Louisville
+    (-18000, DtRule.Us, "Louisville|Kentucky"),
+    // America/Detroit
+    (-18000, DtRule.Us, "Michigan|Ann Arbor|Grand Rapids"),
+    // America/Indiana/Indianapolis
+    (-18000, DtRule.Us, "Indianapolis|Indiana"),
+    // America/Toronto
+    (-18000, DtRule.Us, "Quebec=Quebec City|Ontario|Hamilton|Mississauga|Waterloo|Kitchener|London Ontario|Laval|Gatineau"),
+    // America/Nassau
+    (-18000, DtRule.Us, "Bahamas=Nassau"),
+    // America/Port-au-Prince
+    (-18000, DtRule.Us, "Haiti=Port-au-Prince=Puerto Principe"),
+    // America/Jamaica
+    (-18000, DtRule.Fixed, "Jamaica=Kingston"),
+    // America/Panama
+    (-18000, DtRule.Fixed, "Panama=Panama City=Ciudad de Panama"),
+    // America/Bogota
+    (-18000, DtRule.Fixed, "Bogota|Medellin|Cali|Barranquilla|Cartagena|Bucaramanga|Pereira"),
+    // America/Lima
+    (-18000, DtRule.Fixed, "Lima|Cusco=Cuzco|Arequipa|Trujillo"),
+    // America/Guayaquil
+    (-18000, DtRule.Fixed, "Ecuador|Quito|Guayaquil|Cuenca"),
+    // America/Caracas
+    (-14400, DtRule.Fixed, "Venezuela|Caracas|Maracaibo|Barquisimeto"),
+    // America/La_Paz
+    (-14400, DtRule.Fixed, "Bolivia|La Paz|Santa Cruz de la Sierra|Cochabamba|Sucre"),
+    // America/Santo_Domingo
+    (-14400, DtRule.Fixed, "Dominican Republic=Republica Dominicana|Santo Domingo|Punta Cana"),
+    // America/Puerto_Rico
+    (-14400, DtRule.Fixed, "San Juan"),
+    // America/Port_of_Spain
+    (-14400, DtRule.Fixed, "Trinidad and Tobago=Trinidad=Port of Spain"),
+    // America/Barbados
+    (-14400, DtRule.Fixed, "Barbados=Bridgetown"),
+    // America/Martinique
+    (-14400, DtRule.Fixed, "Martinique"),
+    // America/Curacao
+    (-14400, DtRule.Fixed, "Curacao|Aruba"),
+    // America/Guyana
+    (-14400, DtRule.Fixed, "Guyana=Georgetown"),
+    // America/Manaus
+    (-14400, DtRule.Fixed, "Manaus"),
+    // America/Halifax
+    (-14400, DtRule.Us, "Halifax|Nova Scotia"),
+    // America/Moncton
+    (-14400, DtRule.Us, "New Brunswick|Moncton"),
+    // Atlantic/Bermuda
+    (-14400, DtRule.Us, "Bermuda"),
+    // America/St_Johns
+    (-12600, DtRule.Us, "Newfoundland=St Johns=St John's"),
+    // America/Santiago
+    (-14400, DtRule.Chile, "Chile|Santiago=Santiago de Chile|Valparaiso|Concepcion|Vina del Mar"),
+    // America/Asuncion
+    (-10800, DtRule.Fixed, "Paraguay|Asuncion"),
+    // America/Montevideo
+    (-10800, DtRule.Fixed, "Uruguay|Montevideo|Punta del Este"),
+    // America/Argentina/Cordoba
+    (-10800, DtRule.Fixed, "Cordoba|Rosario"),
+    // America/Argentina/Mendoza
+    (-10800, DtRule.Fixed, "Mendoza"),
+    // America/Argentina/Salta
+    (-10800, DtRule.Fixed, "Salta|Bariloche"),
+    // America/Sao_Paulo
+    (-10800, DtRule.Fixed, "Rio de Janeiro|Brasil|Brasilia|Belo Horizonte|Curitiba|Porto Alegre|Florianopolis|Campinas|Santos|Goiania"),
+    // America/Bahia
+    (-10800, DtRule.Fixed, "Salvador=Salvador de Bahia"),
+    // America/Recife
+    (-10800, DtRule.Fixed, "Recife"),
+    // America/Fortaleza
+    (-10800, DtRule.Fixed, "Fortaleza|Natal"),
+    // America/Belem
+    (-10800, DtRule.Fixed, "Belem"),
+    // America/Paramaribo
+    (-10800, DtRule.Fixed, "Suriname=Paramaribo"),
+    // America/Cayenne
+    (-10800, DtRule.Fixed, "French Guiana=Cayenne"),
+    // America/Nuuk
+    (-7200, DtRule.Eu, "Greenland=Nuuk=Groenlandia"),
+    // Atlantic/Azores
+    (-3600, DtRule.Eu, "Azores=Ponta Delgada"),
+    // Atlantic/Cape_Verde
+    (-3600, DtRule.Fixed, "Cape Verde=Cabo Verde=Praia"),
+    // Africa/Abidjan
+    (0, DtRule.Fixed, "Ivory Coast=Abidjan=Costa de Marfil"),
+    // Africa/Accra
+    (0, DtRule.Fixed, "Ghana=Accra"),
+    // Africa/Dakar
+    (0, DtRule.Fixed, "Senegal=Dakar"),
+    // Africa/Bamako
+    (0, DtRule.Fixed, "Mali=Bamako"),
+    // Africa/Casablanca
+    (0, DtRule.Fixed, "Marrakech=Marrakesh|Rabat|Fez|Tangier=Tanger|Marruecos"),
+    // Europe/London
+    (0, DtRule.Eu, "London=Londres|Manchester|Liverpool|Birmingham|Leeds|Bristol|Sheffield|Newcastle|Nottingham|Cambridge|Oxford|Brighton|Edinburgh=Edimburgo|Glasgow|Aberdeen|Cardiff|Wales=Gales|Belfast|Northern Ireland|Reino Unido|Inglaterra|Escocia"),
+    // Europe/Dublin
+    (0, DtRule.Eu, "Galway|Limerick|Irlanda"),
+    // Europe/Lisbon
+    (0, DtRule.Eu, "Lisbon=Lisboa|Porto=Oporto|Madeira|Faro"),
+    // Atlantic/Canary
+    (0, DtRule.Eu, "Canary Islands=Canarias=Islas Canarias|Tenerife|Las Palmas|Gran Canaria"),
+    // Europe/Madrid
+    (3600, DtRule.Eu, "Spain=Espana|Valencia|Seville=Sevilla|Bilbao|Malaga|Zaragoza|Granada|Mallorca=Palma de Mallorca=Palma|Ibiza|Alicante|Murcia|Valladolid|Vigo|San Sebastian|Pamplona|Salamanca"),
+    // Europe/Andorra
+    (3600, DtRule.Eu, "Andorra"),
+    // Europe/Paris
+    (3600, DtRule.Eu, "Francia|Lyon|Marseille=Marsella|Toulouse|Bordeaux=Burdeos|Lille|Nantes|Strasbourg=Estrasburgo|Montpellier|Cannes|Grenoble"),
+    // Europe/Monaco
+    (3600, DtRule.Eu, "Monaco"),
+    // Europe/Berlin
+    (3600, DtRule.Eu, "Alemania|Hamburg=Hamburgo|Cologne=Koln=Colonia|Dusseldorf|Stuttgart|Leipzig|Dresden=Dresde|Dortmund|Nuremberg=Nurnberg|Hanover=Hannover|Bremen|Munich=Munchen|Bonn|Heidelberg"),
+    // Europe/Rome
+    (3600, DtRule.Eu, "Italia|Rome=Roma|Milan=Milano|Venice=Venezia=Venecia|Florence=Firenze=Florencia|Naples=Napoli=Napoles|Turin=Torino|Bologna=Bolonia|Genoa=Genova|Palermo|Sicily=Sicilia|Verona|Pisa|Bari|Catania"),
+    // Europe/Vatican
+    (3600, DtRule.Eu, "Vatican=Vatican City=Vaticano"),
+    // Europe/Malta
+    (3600, DtRule.Eu, "Malta=Valletta"),
+    // Europe/Amsterdam
+    (3600, DtRule.Eu, "Rotterdam|The Hague=Den Haag=La Haya|Utrecht|Eindhoven|Paises Bajos|Holanda"),
+    // Europe/Brussels
+    (3600, DtRule.Eu, "Brussels=Bruselas=Bruxelles|Antwerp=Amberes|Ghent=Gante|Bruges=Brujas|Belgica"),
+    // Europe/Luxembourg
+    (3600, DtRule.Eu, "Luxembourg=Luxemburgo"),
+    // Europe/Zurich
+    (3600, DtRule.Eu, "Geneva=Ginebra=Geneve|Basel=Basilea|Bern=Berna|Lausanne=Lausana|Lucerne=Lucerna|Suiza"),
+    // Europe/Vienna
+    (3600, DtRule.Eu, "Vienna=Viena=Wien|Salzburg=Salzburgo|Graz|Innsbruck"),
+    // Europe/Copenhagen
+    (3600, DtRule.Eu, "Copenhagen=Copenhague=Kobenhavn|Aarhus|Dinamarca"),
+    // Europe/Oslo
+    (3600, DtRule.Eu, "Bergen|Trondheim|Noruega"),
+    // Europe/Stockholm
+    (3600, DtRule.Eu, "Stockholm=Estocolmo|Gothenburg=Goteborg=Gotemburgo|Malmo|Uppsala|Suecia"),
+    // Europe/Warsaw
+    (3600, DtRule.Eu, "Warsaw=Varsovia=Warszawa|Krakow=Cracow=Cracovia|Gdansk|Wroclaw|Poznan|Polonia"),
+    // Europe/Prague
+    (3600, DtRule.Eu, "Prague=Praga=Praha|Brno"),
+    // Europe/Bratislava
+    (3600, DtRule.Eu, "Slovakia=Bratislava=Eslovaquia"),
+    // Europe/Budapest
+    (3600, DtRule.Eu, "Hungria"),
+    // Europe/Ljubljana
+    (3600, DtRule.Eu, "Slovenia=Ljubljana=Eslovenia"),
+    // Europe/Zagreb
+    (3600, DtRule.Eu, "Dubrovnik|Croacia"),
+    // Europe/Belgrade
+    (3600, DtRule.Eu, "Serbia=Belgrade=Belgrado=Beograd"),
+    // Europe/Sarajevo
+    (3600, DtRule.Eu, "Bosnia=Sarajevo"),
+    // Europe/Podgorica
+    (3600, DtRule.Eu, "Montenegro=Podgorica"),
+    // Europe/Skopje
+    (3600, DtRule.Eu, "North Macedonia=Macedonia=Skopje"),
+    // Europe/Tirane
+    (3600, DtRule.Eu, "Albania=Tirana"),
+    // Europe/Gibraltar
+    (3600, DtRule.Eu, "Gibraltar"),
+    // Africa/Tunis
+    (3600, DtRule.Fixed, "Tunisia=Tunis=Tunez"),
+    // Africa/Algiers
+    (3600, DtRule.Fixed, "Algeria=Algiers=Argelia=Argel"),
+    // Africa/Lagos
+    (3600, DtRule.Fixed, "Abuja|Ibadan"),
+    // Africa/Kinshasa
+    (3600, DtRule.Fixed, "Kinshasa|Congo"),
+    // Africa/Luanda
+    (3600, DtRule.Fixed, "Angola=Luanda"),
+    // Africa/Douala
+    (3600, DtRule.Fixed, "Cameroon=Douala=Yaounde=Camerun"),
+    // Europe/Helsinki
+    (7200, DtRule.Eu, "Tampere|Espoo|Finlandia"),
+    // Europe/Tallinn
+    (7200, DtRule.Eu, "Estonia=Tallinn"),
+    // Europe/Riga
+    (7200, DtRule.Eu, "Latvia=Riga=Letonia"),
+    // Europe/Vilnius
+    (7200, DtRule.Eu, "Lithuania=Vilnius=Lituania"),
+    // Europe/Athens
+    (7200, DtRule.Eu, "Athens=Atenas|Thessaloniki|Crete=Creta|Santorini|Mykonos|Grecia"),
+    // Europe/Bucharest
+    (7200, DtRule.Eu, "Bucharest=Bucarest|Cluj=Cluj-Napoca|Rumania"),
+    // Europe/Kyiv
+    (7200, DtRule.Eu, "Kyiv=Kiev|Lviv|Odesa=Odessa|Kharkiv|Ucrania"),
+    // Asia/Nicosia
+    (7200, DtRule.Eu, "Cyprus=Nicosia=Limassol=Chipre"),
+    // Africa/Cairo
+    (7200, DtRule.Egypt, "Alexandria=Alejandria|Giza|Egipto|Cairo=El Cairo"),
+    // Asia/Jerusalem
+    (7200, DtRule.Israel, "Haifa"),
+    // Africa/Johannesburg
+    (7200, DtRule.Fixed, "Pretoria|Durban|Sudafrica"),
+    // Africa/Harare
+    (7200, DtRule.Fixed, "Zimbabwe=Harare"),
+    // Africa/Lusaka
+    (7200, DtRule.Fixed, "Zambia=Lusaka"),
+    // Africa/Maputo
+    (7200, DtRule.Fixed, "Mozambique=Maputo"),
+    // Africa/Gaborone
+    (7200, DtRule.Fixed, "Botswana=Gaborone"),
+    // Africa/Windhoek
+    (7200, DtRule.Fixed, "Namibia=Windhoek"),
+    // Africa/Kigali
+    (7200, DtRule.Fixed, "Rwanda=Kigali=Ruanda"),
+    // Africa/Tripoli
+    (7200, DtRule.Fixed, "Libya=Tripoli=Libia"),
+    // Africa/Khartoum
+    (7200, DtRule.Fixed, "Sudan=Khartoum=Jartum"),
+    // Europe/Istanbul
+    (10800, DtRule.Fixed, "Istanbul=Estambul|Ankara|Izmir|Antalya|Turquia"),
+    // Europe/Moscow
+    (10800, DtRule.Fixed, "Moscow=Moscu|Saint Petersburg=St Petersburg=San Petersburgo|Sochi"),
+    // Europe/Minsk
+    (10800, DtRule.Fixed, "Belarus=Minsk=Bielorrusia"),
+    // Asia/Riyadh
+    (10800, DtRule.Fixed, "Jeddah|Mecca=La Meca|Medina|Dammam|Arabia Saudita"),
+    // Asia/Kuwait
+    (10800, DtRule.Fixed, "Kuwait=Kuwait City"),
+    // Asia/Bahrain
+    (10800, DtRule.Fixed, "Bahrain=Manama"),
+    // Asia/Baghdad
+    (10800, DtRule.Fixed, "Iraq=Baghdad=Irak=Bagdad"),
+    // Asia/Amman
+    (10800, DtRule.Fixed, "Jordan=Amman=Jordania"),
+    // Asia/Damascus
+    (10800, DtRule.Fixed, "Syria=Damascus=Siria=Damasco"),
+    // Asia/Aden
+    (10800, DtRule.Fixed, "Yemen=Sanaa"),
+    // Africa/Nairobi
+    (10800, DtRule.Fixed, "Mombasa"),
+    // Africa/Addis_Ababa
+    (10800, DtRule.Fixed, "Ethiopia=Addis Ababa=Etiopia"),
+    // Africa/Dar_es_Salaam
+    (10800, DtRule.Fixed, "Tanzania=Dar es Salaam|Zanzibar"),
+    // Africa/Kampala
+    (10800, DtRule.Fixed, "Uganda=Kampala"),
+    // Africa/Mogadishu
+    (10800, DtRule.Fixed, "Somalia=Mogadishu"),
+    // Indian/Antananarivo
+    (10800, DtRule.Fixed, "Madagascar=Antananarivo"),
+    // Asia/Tehran
+    (12600, DtRule.Fixed, "Iran=Tehran=Teheran"),
+    // Asia/Dubai
+    (14400, DtRule.Fixed, "Sharjah"),
+    // Asia/Muscat
+    (14400, DtRule.Fixed, "Oman=Muscat"),
+    // Asia/Baku
+    (14400, DtRule.Fixed, "Azerbaijan=Baku"),
+    // Asia/Tbilisi
+    (14400, DtRule.Fixed, "Tbilisi"),
+    // Asia/Yerevan
+    (14400, DtRule.Fixed, "Armenia=Yerevan"),
+    // Indian/Mauritius
+    (14400, DtRule.Fixed, "Mauritius=Mauricio"),
+    // Indian/Mahe
+    (14400, DtRule.Fixed, "Seychelles"),
+    // Asia/Kabul
+    (16200, DtRule.Fixed, "Afghanistan=Kabul=Afganistan"),
+    // Asia/Karachi
+    (18000, DtRule.Fixed, "Lahore|Islamabad|Rawalpindi"),
+    // Asia/Tashkent
+    (18000, DtRule.Fixed, "Uzbekistan=Tashkent|Samarkand"),
+    // Asia/Almaty
+    (18000, DtRule.Fixed, "Kazakhstan=Almaty=Astana"),
+    // Asia/Yekaterinburg
+    (18000, DtRule.Fixed, "Yekaterinburg"),
+    // Indian/Maldives
+    (18000, DtRule.Fixed, "Maldives=Maldivas"),
+    // Asia/Kolkata
+    (19800, DtRule.Fixed, "Kolkata=Calcutta=Calcuta|Chennai|Hyderabad|Pune|Ahmedabad|Jaipur|Surat|Lucknow|Goa|Gurgaon=Gurugram|Noida|Kochi|Chandigarh|Nueva Delhi"),
+    // Asia/Kathmandu
+    (20700, DtRule.Fixed, "Katmandu"),
+    // Asia/Thimphu
+    (21600, DtRule.Fixed, "Bhutan=Thimphu"),
+    // Asia/Yangon
+    (23400, DtRule.Fixed, "Myanmar=Yangon=Burma"),
+    // Asia/Bangkok
+    (25200, DtRule.Fixed, "Phuket|Chiang Mai|Pattaya|Tailandia"),
+    // Asia/Ho_Chi_Minh
+    (25200, DtRule.Fixed, "Saigon=Ho Chi Minh City|Da Nang"),
+    // Asia/Phnom_Penh
+    (25200, DtRule.Fixed, "Cambodia=Phnom Penh=Camboya"),
+    // Asia/Vientiane
+    (25200, DtRule.Fixed, "Laos=Vientiane"),
+    // Asia/Jakarta
+    (25200, DtRule.Fixed, "Surabaya|Bandung|Medan"),
+    // Asia/Novosibirsk
+    (25200, DtRule.Fixed, "Novosibirsk"),
+    // Asia/Singapore
+    (28800, DtRule.Fixed, "Singapur"),
+    // Asia/Kuala_Lumpur
+    (28800, DtRule.Fixed, "Penang|Johor Bahru|Malasia"),
+    // Asia/Manila
+    (28800, DtRule.Fixed, "Cebu|Davao|Quezon City|Filipinas"),
+    // Asia/Taipei
+    (28800, DtRule.Fixed, "Kaohsiung|Taichung"),
+    // Asia/Macau
+    (28800, DtRule.Fixed, "Macau=Macao"),
+    // Asia/Shanghai
+    (28800, DtRule.Fixed, "Beijing=Pekin|Guangzhou=Canton|Chengdu|Chongqing|Wuhan|Hangzhou|Xi'an=Xian|Nanjing|Tianjin|Suzhou|Shenyang|Qingdao|Dalian"),
+    // Asia/Brunei
+    (28800, DtRule.Fixed, "Brunei"),
+    // Asia/Ulaanbaatar
+    (28800, DtRule.Fixed, "Mongolia=Ulaanbaatar=Ulan Bator"),
+    // Asia/Tokyo
+    (32400, DtRule.Fixed, "Tokyo=Tokio|Yokohama|Nagoya|Sapporo|Fukuoka|Kobe|Hiroshima|Okinawa|Sendai|Nara|Japon"),
+    // Asia/Seoul
+    (32400, DtRule.Fixed, "Busan|Incheon|Seoul=Seul|Corea=Corea del Sur"),
+    // Asia/Pyongyang
+    (32400, DtRule.Fixed, "North Korea=Pyongyang=Corea del Norte"),
+    // Asia/Vladivostok
+    (36000, DtRule.Fixed, "Vladivostok"),
+    // Australia/Darwin
+    (34200, DtRule.Fixed, "Darwin"),
+    // Australia/Brisbane
+    (36000, DtRule.Fixed, "Gold Coast|Cairns|Queensland"),
+    // Australia/Sydney
+    (36000, DtRule.Au, "Canberra|New South Wales"),
+    // Australia/Hobart
+    (36000, DtRule.Au, "Hobart|Tasmania"),
+    // Pacific/Port_Moresby
+    (36000, DtRule.Fixed, "Papua New Guinea=Port Moresby"),
+    // Pacific/Guam
+    (36000, DtRule.Fixed, "Guam"),
+    // Pacific/Noumea
+    (39600, DtRule.Fixed, "New Caledonia=Noumea"),
+    // Pacific/Fiji
+    (43200, DtRule.Fixed, "Fiji=Suva"),
+    // Pacific/Auckland
+    (43200, DtRule.Nz, "Christchurch|Queenstown|Nueva Zelanda"),
+    // Pacific/Tongatapu
+    (46800, DtRule.Fixed, "Tonga"),
+    // Pacific/Apia
+    (46800, DtRule.Fixed, "Samoa=Apia"),
+    // Pacific/Honolulu
+    (-36000, DtRule.Fixed, "Maui"),
+    // Pacific/Tahiti
+    (-36000, DtRule.Fixed, "Tahiti=French Polynesia"),
+    // America/Havana
+    (-18000, DtRule.Us, "Cuba=Havana=La Habana"),
+    // Asia/Beirut
+    (7200, DtRule.Eu, "Lebanon=Beirut=Libano"),
+    // Europe/Chisinau
+    (7200, DtRule.Eu, "Moldova=Chisinau"),
+]
+
+/// Find a lowercased, accent-free place name in `DT_CITIES`.
+priv fn dt_city_zone(word: str) -> Option<DtZone> {
+    for (offset, rule, places) in DT_CITIES {
+        for place in std.text.split(places, "|") {
+            let names = std.text.split(place, "=")
+            for name in names {
+                if std.text.eq_ignore_ascii_case(name, word) { return dt_zone_of(names[0], offset, rule) }
+            }
+        }
+    }
+    .None
+}

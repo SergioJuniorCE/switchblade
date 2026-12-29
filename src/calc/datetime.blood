@@ -559,7 +559,7 @@ priv fn dt_may_start(query: str) -> bool {
         'b' => if dt_starts_ci(query, i, "bus") || dt_starts_ci(query, i, "beg") { return true },
         'c' => if dt_starts_ci(query, i, "cu") || dt_starts_ci(query, i, "chri") { return true },
         'f' => if dt_starts_ci(query, i, "feb") { return true },
-        'h' => if dt_starts_ci(query, i, "hal") || dt_starts_ci(query, i, "hou") || dt_starts_ci(query, i, "how") { return true },
+        'h' => if dt_starts_ci(query, i, "hal") || dt_starts_ci(query, i, "hou") || dt_starts_ci(query, i, "hora ") || dt_starts_ci(query, i, "how") { return true },
         'i' => if dt_starts_ci(query, i, "in ") || dt_starts_ci(query, i, "is ") || dt_starts_ci(query, i, "iso") { return true },
         'j' => if dt_starts_ci(query, i, "jan") || dt_starts_ci(query, i, "jun") || dt_starts_ci(query, i, "jul") { return true },
         'l' => if dt_starts_ci(query, i, "las") || dt_starts_ci(query, i, "lea") { return true },

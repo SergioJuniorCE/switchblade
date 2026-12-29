@@ -1,5 +1,5 @@
-/// Time zones for date answers: the city and abbreviation table, the US, EU, Israel, Egypt, AU and NZ
-/// daylight-saving rules, "time in <place>" world clocks and "<time> <zone> in <zone>" conversion.
+/// Time zones for date answers: the city and abbreviation table, the US, EU, Israel, Egypt, AU, NZ
+/// and Chile daylight-saving rules, "time in <place>" world clocks and "<time> <zone> in <zone>" conversion.
 namespace switchblade
 
 /// How a zone moves its clock: fixed all year, or one of the common daylight-saving rules.
@@ -12,6 +12,7 @@ pub enum DtRule {
     Egypt,
     Au,
     Nz,
+    Chile,
 }
 
 pub struct DtZone {
@@ -35,9 +36,11 @@ priv fn dt_zone_of(name: str, std_offset_s: i64, rule: DtRule) -> Option<DtZone>
     Option<DtZone>.Some(DtZone { name: name.clone(), std_offset_s, rule })
 }
 
-/// Every supported zone abbreviation, city, country and region, with its standard offset and DST rule.
+/// A zone abbreviation, city, country or region, ignoring accents, with its standard offset and DST rule.
+/// Places missing here come from `DT_CITIES`.
 priv fn dt_zone(word: str) -> Option<DtZone> {
-    match word {
+    let place = wx_norm(word)
+    match place {
         "utc" | "z" | "zulu" => dt_zone_of("UTC", 0, DtRule.Fixed)
         "gmt" => dt_zone_of("GMT", 0, DtRule.Fixed)
         "hawaii" | "honolulu" => dt_zone_of("Hawaii", -36000, DtRule.Fixed)
@@ -189,7 +192,7 @@ priv fn dt_zone(word: str) -> Option<DtZone> {
         "new zealand" | "nz" | "auckland" | "wellington" => dt_zone_of("New Zealand", 43200, DtRule.Nz)
         "nzst" => dt_zone_of("NZST", 43200, DtRule.Fixed)
         "nzdt" => dt_zone_of("NZDT", 46800, DtRule.Fixed)
-        _ => Option<DtZone>.None
+        _ => dt_city_zone(place)
     }
 }
 
@@ -265,6 +268,19 @@ priv fn dt_nz_dst(std_s: i64, t: i64) -> bool {
     t < end || t >= start
 }
 
+/// The first Sunday on or after a day, as days since 1970-01-01.
+priv fn dt_sunday_from(day: i64) -> i64 {
+    day + dt_floor_mod(0 - weekday_index(day).to_i64(), 7)
+}
+
+/// Chile: daylight until the first Sunday on or after April 2 at 03:00 UTC, again from the first on or after September 2 at 04:00 UTC.
+priv fn dt_chile_dst(std_s: i64, t: i64) -> bool {
+    let y: i64 = dt_year_at(t + std_s)
+    let end: i64 = dt_sunday_from(days_from_civil(y, 4, 2)) * DT_DAY_S + 10800
+    let start: i64 = dt_sunday_from(days_from_civil(y, 9, 2)) * DT_DAY_S + 14400
+    t < end || t >= start
+}
+
 /// The zone's UTC offset at a Unix second, daylight saving included.
 priv fn dt_offset_at(zone: DtZone, t: i64) -> i64 {
     let base: i64 = zone.std_offset_s
@@ -276,12 +292,13 @@ priv fn dt_offset_at(zone: DtZone, t: i64) -> i64 {
         DtRule.Egypt => dt_egypt_dst(base, t),
         DtRule.Au => dt_au_dst(base, t),
         DtRule.Nz => dt_nz_dst(base, t),
+        DtRule.Chile => dt_chile_dst(base, t),
     }
     if summer { base + 3600 } else { base }
 }
 
 /// Extract the place name from natural world-clock phrasing ("time in <p>", "now in <p>",
-/// "what time [is it] in <p>", "current time in <p>", or "<p> time").
+/// "what time [is it] in <p>", "current time in <p>", "time <p>", "hora [en] <p>", or "<p> time").
 priv fn dt_world_clock_place(q: str) -> Option<str> {
     let clean = if q.len() > 0 && q.byte(q.len() - 1) == '?' { std.text.trim(q[0..q.len() - 1]) } else { q.clone() }
     if dt_suffix(clean, "time in ") is .Some(p) { return Option<str>.Some(p) }
@@ -293,10 +310,13 @@ priv fn dt_world_clock_place(q: str) -> Option<str> {
         let p = std.text.trim(clean[0..clean.len() - 5])
         if p.len() > 0 { return Option<str>.Some(p) }
     }
+    if dt_suffix(clean, "time ") is .Some(p) { return Option<str>.Some(p) }
+    if dt_suffix(clean, "hora en ") is .Some(p) { return Option<str>.Some(p) }
+    if dt_suffix(clean, "hora ") is .Some(p) { return Option<str>.Some(p) }
     Option<str>.None
 }
 
-/// "time in <place>", "now in <place>", "<place> time": current time there, offset, and distance from local.
+/// "time [in] <place>", "hora [en] <place>", "now in <place>", "<place> time": current time there, offset, and distance from local.
 priv fn dt_eval_world_clock(q: str, now_s: i64, local_offset_s: i64) -> Option<DateTimeAnswer> {
     let name = dt_world_clock_place(q) ?? return Option<DateTimeAnswer>.None
     let z = dt_zone(name) ?? return Option<DateTimeAnswer>.None

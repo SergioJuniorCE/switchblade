@@ -294,6 +294,34 @@ test "world clocks answer countries and natural phrasing like now in italy, time
     assert dtt_rejects("dinner time")
 }
 
+test "time <city> and hora [en] <city> answer the world clock" {
+    for word in ["time", "Time", "hora", "Hora en"] {
+        assert dtt("$word Berlin").title == "1:00 PM  ·  Wed Nov 25"
+        assert dtt("$word CDMX").subtitle == "Mexico City (UTC-6)  ·  2h ahead"
+        assert dtt("$word Hermosillo").subtitle == "Hermosillo (UTC-7)  ·  1h ahead"
+        assert dtt("$word Montreal").subtitle == "Montreal (UTC-5)  ·  3h ahead"
+    }
+    assert dtt_at("time hermosillo", DTT_SUMMER, 0).subtitle == "Hermosillo (UTC-7)  ·  7h behind"
+    assert dtt("hora ciudad de méxico").title == dtt("time cdmx").title
+    assert dtt("hora MÉXICO").title == dtt("time cdmx").title
+    assert dtt("hora Londres").subtitle == "London (UTC+0)  ·  8h ahead"
+    assert dtt("hora Nueva York").subtitle == "New York (UTC-5)  ·  3h ahead"
+    assert dtt("time Zürich").subtitle == dtt("time zurich").subtitle
+    assert dtt("time Cancún").subtitle == "Cancun (UTC-5)  ·  3h ahead"
+    assert dtt("time tijuana").subtitle == "Tijuana (UTC-8)  ·  same as local"
+    assert dtt("3pm tijuana in madrid").title == "12:00 AM Madrid +1d"
+    for q in ["hora", "hora en", "time machine", "hora narnia"] { assert dtt_rejects(q) }
+}
+
+test "Chile changes its clocks on the first Sunday on or after April 2 and September 2" {
+    let apr_2027: i64 = days_from_civil(2027, 4, 4) * DT_DAY_S + 3 * 3600
+    let sep_2027: i64 = days_from_civil(2027, 9, 5) * DT_DAY_S + 4 * 3600
+    assert dtt_at("time santiago", apr_2027 - 1, 0).subtitle == "Santiago (UTC-3)  ·  3h behind"
+    assert dtt_at("time santiago", apr_2027, 0).subtitle == "Santiago (UTC-4)  ·  4h behind"
+    assert dtt_at("time santiago", sep_2027 - 1, 0).subtitle == "Santiago (UTC-4)  ·  4h behind"
+    assert dtt_at("time santiago", sep_2027, 0).subtitle == "Santiago (UTC-3)  ·  3h behind"
+}
+
 test "Egypt and Africa/Cairo switch between UTC+2 and UTC+3 on the last Friday of April 00:00 and last Thursday of October 24:00" {
     assert dtt_at("time in cairo", DTT_NOW, 0).subtitle == "Egypt (UTC+2)  ·  2h ahead"
     assert dtt_at("time in egypt", DTT_SUMMER, 0).subtitle == "Egypt (UTC+3)  ·  3h ahead"

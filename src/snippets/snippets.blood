@@ -23,6 +23,8 @@ pub struct Snippet {
     pub ws_mask: u64
     pub symbol: str
     pub content: str
+    /// Disambiguates exact-duplicate keywordless rows (same name and content) in `snippet_key`.
+    pub dup_seq: u32 = 0
 }
 
 pub struct SnippetStore {
@@ -62,10 +64,25 @@ pub fn SnippetStore.demo() -> SnippetStore {
 /// Append a snippet and return its id; an empty symbol falls back to `text.quote`.
 pub struct SnippetInput { pub keyword: str, pub name: str, pub symbol: str, pub content: str }
 
+/// Smallest unused `dup_seq` for a keywordless snippet among `items` (ignoring `item.id`).
+priv fn snippet_next_dup_seq(items: Vec<Snippet>, item: Snippet) -> u32 {
+    if item.keyword_lower.len() > 0 { return 0 }
+    loop (seq: u32 = 0) {
+        let taken = for s in items {
+            if s.id != item.id && s.keyword_lower.len() == 0 && s.name == item.name && s.content == item.content && s.dup_seq == seq {
+                break true
+            }
+        } else { false }
+        if taken { continue(seq + 1) } else { break seq }
+    }
+}
+
 pub fn SnippetStore.add(mut st: SnippetStore, input: SnippetInput) -> SnippetId {
     let id = SnippetId { raw: st.next_id }
     st.next_id = st.next_id + 1
-    st.items.push(snippet_record(id, input))
+    let item = snippet_record(id, input)
+    item.dup_seq = snippet_next_dup_seq(st.items, item)
+    st.items.push(item)
     id
 }
 
@@ -137,9 +154,16 @@ pub fn SnippetStore.filter(st: SnippetStore, query: str) -> Vec<u64> {
     }
 }
 
-/// The usage, pin and hotkey key of a snippet: its keyword, or its id when it has none.
+/// The usage, pin and hotkey key of a snippet: its lowercased keyword, or a stable `snip:#<hex>`
+/// fingerprint of its name and content when it has none. Keywords cannot start with `#`, so
+/// keywordless keys never collide with keyword keys and stay unchanged when earlier rows are removed.
 priv fn snippet_key(s: Snippet) -> str {
-    if s.keyword_lower.len() > 0 { "snip:${s.keyword_lower}" } else { "snip:${s.id.raw}" }
+    if s.keyword_lower.len() > 0 {
+        "snip:${s.keyword_lower}"
+    } else {
+        let fp = sched_fnv1a_hex("${s.name.len()}:${s.name}${s.content}")
+        if s.dup_seq == 0 { "snip:#$fp" } else { "snip:#$fp-${s.dup_seq + 1}" }
+    }
 }
 
 /// The header line, then one `keyword\tname\tsymbol\tcontent` line per snippet with every field escaped.
@@ -217,6 +241,7 @@ pub fn SnippetStore.decode_tsv(raw: str) -> SnippetStore {
     let st = SnippetStore { source: .Some(raw.clone()) }
     for line in std.text.split(raw, "\n") {
         if snippet_parse_record(strip_cr(line), st.next_id) is .Some(item) {
+            item.dup_seq = snippet_next_dup_seq(st.items, item)
             st.items.push(item)
             st.next_id = st.next_id + 1
         }

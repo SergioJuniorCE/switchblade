@@ -52,7 +52,9 @@ priv fn app_snip_editor_commit(mut st: LauncherState, host: HostHandle, now_ns: 
                 .Some(original) => {
                     let id = original.id
                     let index = edit_index
-                    next.items[index] = snippet_record(id, SnippetInput { keyword: keyword.clone(), name: name.clone(), symbol: symbol.clone(), content: content.clone() })
+                    let updated = snippet_record(id, SnippetInput { keyword: keyword.clone(), name: name.clone(), symbol: symbol.clone(), content: content.clone() })
+                    updated.dup_seq = snippet_next_dup_seq(next.items, updated)
+                    next.items[index] = updated
                     (id, SnippetChange.Replace { index })
                 }
                 .None => (SnippetStore.add(mut next, SnippetInput { keyword: keyword.clone(), name: name.clone(), symbol: symbol.clone(), content: content.clone() }), SnippetChange.Append)

@@ -12,7 +12,7 @@ pub struct CtlLogsArgs { pub limit: u32 = 50, pub clear: bool = false }
 @derive(std.Json) pub struct CtlSearchArgs { pub query: str, pub limit: u32 = 10 }
 @derive(std.Json) pub struct CtlRunArgs { pub command: str, pub reveal: bool = false }
 @derive(std.Json) pub struct CtlToastArgs { pub message: str, pub reveal: bool = false }
-@derive(std.Json) pub struct CtlQuicklinkAddArgs { pub keyword: str, pub url: str, pub name: str = "", pub symbol: str = "", pub app: str = "" }
+@derive(std.Json) pub struct CtlQuicklinkAddArgs { pub keyword: str, pub url: str, pub name: str = "", pub symbol: str = "", pub app: str = "", @std.Json(omit_empty: true) pub orig_keyword: str = "" }
 @derive(std.Json) pub struct CtlKeywordArgs { pub keyword: str }
 @derive(std.Json) pub struct CtlSaveTabArgs { pub keyword: str = "", pub name: str = "" }
 @derive(std.Json) pub struct CtlSnippetAddArgs { pub name: str, pub content: str, pub keyword: str = "" }
@@ -74,7 +74,7 @@ priv const MCP_TOOLS: [McpToolSpec; 19] = [
     McpToolSpec { name: "switchblade_toast", op: "toast", shape: McpArgShape.Toast, desc: "Show a brief status toast message in Switchblade." },
     McpToolSpec { name: "switchblade_active_tab", op: "active_tab", shape: McpArgShape.Empty, desc: "Read the URL, title, and browser name of the active macOS browser tab (Brave, Safari, Chrome, Arc, etc.)." },
     McpToolSpec { name: "switchblade_quicklinks_list", op: "quicklinks.list", shape: McpArgShape.Empty, desc: "List all configured quicklinks in Switchblade." },
-    McpToolSpec { name: "switchblade_quicklinks_add", op: "quicklinks.add", shape: McpArgShape.QuicklinkAdd, desc: "Add or update a quicklink in Switchblade. Include {query} in url to make it searchable; app opens it in that app instead of the default browser." },
+    McpToolSpec { name: "switchblade_quicklinks_add", op: "quicklinks.add", shape: McpArgShape.QuicklinkAdd, desc: "Add or update a quicklink in Switchblade. Pass orig_keyword to update or rename an existing quicklink. Include {query} in url to make it searchable; app opens it in that app instead of the default browser." },
     McpToolSpec { name: "switchblade_quicklinks_remove", op: "quicklinks.remove", shape: McpArgShape.Keyword, desc: "Remove or hide a quicklink by keyword." },
     McpToolSpec { name: "switchblade_quicklinks_save_active_tab", op: "quicklinks.save_tab", shape: McpArgShape.SaveTab, desc: "Save the currently active browser tab as a Switchblade quicklink with an auto-suggested or custom keyword." },
     McpToolSpec { name: "switchblade_snippets_list", op: "snippets.list", shape: McpArgShape.Empty, desc: "List all saved text snippets in Switchblade." },
@@ -92,7 +92,7 @@ priv fn mcp_shape_schema(shape: McpArgShape) -> str {
         McpArgShape.Search => "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"query\"],\"additionalProperties\":false}"
         McpArgShape.Run => "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"reveal\":{\"type\":\"boolean\"}},\"required\":[\"command\"],\"additionalProperties\":false}"
         McpArgShape.Toast => "{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"},\"reveal\":{\"type\":\"boolean\"}},\"required\":[\"message\"],\"additionalProperties\":false}"
-        McpArgShape.QuicklinkAdd => "{\"type\":\"object\",\"properties\":{\"keyword\":{\"type\":\"string\"},\"url\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"}},\"required\":[\"keyword\",\"url\"],\"additionalProperties\":false}"
+        McpArgShape.QuicklinkAdd => "{\"type\":\"object\",\"properties\":{\"keyword\":{\"type\":\"string\"},\"url\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"symbol\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"orig_keyword\":{\"type\":\"string\"}},\"required\":[\"keyword\",\"url\"],\"additionalProperties\":false}"
         McpArgShape.Keyword => "{\"type\":\"object\",\"properties\":{\"keyword\":{\"type\":\"string\"}},\"required\":[\"keyword\"],\"additionalProperties\":false}"
         McpArgShape.SaveTab => "{\"type\":\"object\",\"properties\":{\"keyword\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}},\"additionalProperties\":false}"
         McpArgShape.SnippetAdd => "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"},\"keyword\":{\"type\":\"string\"}},\"required\":[\"name\",\"content\"],\"additionalProperties\":false}"
@@ -119,24 +119,122 @@ priv fn mcp_find_tool_idx(name: str) -> Option<u64> {
     .None
 }
 
-priv fn mcp_args_object_json(args: std.json.Value) -> str {
+priv fn mcp_shape_allows_key(shape: McpArgShape, key: str) -> bool {
+    match shape {
+        McpArgShape.Empty => false
+        McpArgShape.Inspect => key == "mode"
+        McpArgShape.Path => key == "path"
+        McpArgShape.Logs => key == "limit" || key == "clear"
+        McpArgShape.Mode => key == "mode" || key == "reveal"
+        McpArgShape.Search => key == "query" || key == "limit"
+        McpArgShape.Run => key == "command" || key == "reveal"
+        McpArgShape.Toast => key == "message" || key == "reveal"
+        McpArgShape.QuicklinkAdd => key == "keyword" || key == "url" || key == "name" || key == "symbol" || key == "app" || key == "orig_keyword"
+        McpArgShape.Keyword => key == "keyword"
+        McpArgShape.SaveTab => key == "keyword" || key == "name"
+        McpArgShape.SnippetAdd => key == "name" || key == "content" || key == "keyword"
+    }
+}
+
+/// Normalize a JSON number token that represents an exact non-negative `u32` (including integral
+/// forms such as `1.0`, `0.0`, or `1e2`) into canonical base-10 digits, rejecting negatives,
+/// fractional values, and overflows without floating-point rounding.
+priv fn mcp_normalize_u32_json(raw: str) -> Option<str> {
+    if raw.len() == 0 { return .None }
+    let i: u64 = 0
+    let neg = false
+    if raw.byte(0) == '-' {
+        neg = true
+        i = 1
+    }
+    let digits = std.bytes.Bytes.with_capacity(raw.len())
+    while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+        digits.push_byte(raw.byte(i))
+        i = i + 1
+    }
+    if digits.len() == 0 { return .None }
+    let frac_len: i64 = 0
+    if i < raw.len() && raw.byte(i) == '.' {
+        i = i + 1
+        let f_start = i
+        while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+            digits.push_byte(raw.byte(i))
+            i = i + 1
+        }
+        if i == f_start { return .None }
+        frac_len = (i - f_start).to_i64()
+    }
+    let exp: i64 = 0
+    if i < raw.len() && (raw.byte(i) == 'e' || raw.byte(i) == 'E') {
+        i = i + 1
+        let exp_neg = false
+        if i < raw.len() && (raw.byte(i) == '+' || raw.byte(i) == '-') {
+            exp_neg = raw.byte(i) == '-'
+            i = i + 1
+        }
+        let e_start = i
+        let e_val: i64 = 0
+        while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+            if e_val < 1_000_000 {
+                e_val = e_val * 10 + (raw.byte(i) - '0').to_i64()
+            }
+            i = i + 1
+        }
+        if i == e_start { return .None }
+        exp = if exp_neg { -e_val } else { e_val }
+    }
+    if i != raw.len() { return .None }
+    let ds = bytes_into_str(digits)
+    let first: u64 = 0
+    while first < ds.len() && ds.byte(first) == '0' { first = first + 1 }
+    if first == ds.len() { return .Some("0") }
+    if neg { return .None }
+    let last: u64 = ds.len() - 1
+    while last > first && ds.byte(last) == '0' { last = last - 1 }
+    let tz = (ds.len() - 1 - last).to_i64()
+    let shift = exp - frac_len + tz
+    if shift < 0 { return .None }
+    let sig_len = (last - first + 1).to_i64()
+    if sig_len + shift > 10 { return .None }
+    let val: u64 = 0
+    for k: u64 in first..(last + 1) {
+        val = val * 10 + (ds.byte(k) - '0').to_u64()
+    }
+    for _ in 0..shift.to_u64() {
+        val = val * 10
+    }
+    if val > std.u32.MAX.to_u64() { return .None }
+    .Some("$val")
+}
+
+priv fn mcp_args_object_json(shape: McpArgShape, args: std.json.Value) -> Option<str> {
     match args {
-        std.json.Value.Null => "{}"
+        std.json.Value.Null => .Some("{}")
         std.json.Value.Object { keys, values } => {
             let b = std.bytes.Bytes.with_capacity(64)
             b.push_str("{")
             let wrote = false
+            let has_limit = shape is McpArgShape.Logs | McpArgShape.Search
             for i in 0..keys.len() {
-                if !(values[i] is std.json.Value.Null) {
-                    if wrote { b.push_str(",") }
-                    b.push_str("${jstr(keys[i])}:${std.json.encode<std.json.Value>(values[i])}")
-                    wrote = true
+                let k = keys[i]
+                if !mcp_shape_allows_key(shape, k) { return .None }
+                if values[i] is std.json.Value.Null { continue }
+                let enc = if has_limit && k == "limit" {
+                    match values[i] {
+                        std.json.Value.Number { value: n } => mcp_normalize_u32_json(n.text) ?? return .None
+                        _ => return .None
+                    }
+                } else {
+                    std.json.encode<std.json.Value>(values[i])
                 }
+                if wrote { b.push_str(",") }
+                b.push_str("${jstr(k)}:$enc")
+                wrote = true
             }
             b.push_str("}")
-            bytes_into_str(b)
+            .Some(bytes_into_str(b))
         }
-        _ => std.json.encode<std.json.Value>(args)
+        _ => .None
     }
 }
 
@@ -147,8 +245,9 @@ priv fn mcp_decode_req<T: std.Json>(op: str, raw: str) -> Option<str> {
 
 priv fn mcp_encode_tool_idx(idx: u64, args: std.json.Value) -> Option<str> {
     let op = MCP_TOOLS[idx].op
-    let raw = mcp_args_object_json(args)
-    match MCP_TOOLS[idx].shape {
+    let shape = MCP_TOOLS[idx].shape
+    let raw = mcp_args_object_json(shape, args) ?? return .None
+    match shape {
         McpArgShape.Empty => mcp_decode_req<CtlEmptyArgs>(op, raw)
         McpArgShape.Inspect => mcp_decode_req<CtlInspectArgs>(op, raw)
         McpArgShape.Path => mcp_decode_req<CtlPathArgs>(op, raw)

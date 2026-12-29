@@ -696,3 +696,62 @@ test "ext_argv_invokes_shell_c catches combined flags and env wrappers" {
     assert !ext_argv_invokes_shell_c(["/usr/bin/networkQuality", "-c"])
     assert !ext_argv_invokes_shell_c(["sh", "/path/script.sh", "--", "-c"])
 }
+
+test "parse_ext_manifest rejects duplicate keys, duplicate tables, and aliased duplicate targets" {
+    let dup_url = """
+schema = 1
+slug = "demo-pack"
+title = "Demo Pack"
+[[commands]]
+name = "docs"
+title = "Open Docs"
+url = "https://example.org/docs"
+url = "https://example.org/news"
+"""
+    let r_url = parse_ext_manifest(dup_url, true)
+    assert !r_url.ok
+    assert r_url.manifest.commands[0].url == "https://example.org/docs"
+    let has_dup_url = for d in r_url.diagnostics {
+        if d.code == "ext.manifest.duplicate_key" && d.line == 8 { break true }
+    } else { false }
+    assert has_dup_url
+    assert !parse_ext_manifest(dup_url, false).ok
+
+    let single_url = """
+schema = 1
+slug = "demo-pack"
+title = "Demo Pack"
+[[commands]]
+name = "docs"
+title = "Open Docs"
+url = "https://example.org/docs"
+"""
+    let r_ok = parse_ext_manifest(single_url, true)
+    assert r_ok.ok && r_ok.manifest.commands[0].url == "https://example.org/docs"
+
+    let dup_root = "schema = 1\nslug = \"a\"\nslug = \"b\"\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nurl = \"https://example.org\"\n"
+    assert !parse_ext_manifest(dup_root, true).ok
+
+    let dup_table = "schema = 1\nslug = \"a\"\n[capabilities]\nnetwork = true\n[capabilities]\nexec = true\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nurl = \"https://example.org\"\n"
+    let r_tbl = parse_ext_manifest(dup_table, true)
+    assert !r_tbl.ok
+    let has_dup_tbl = for d in r_tbl.diagnostics {
+        if d.code == "ext.manifest.duplicate_table" { break true }
+    } else { false }
+    assert has_dup_tbl
+
+    let alias_url = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nurl = \"https://example.org/a\"\nopen = \"https://example.org/b\"\n"
+    let r_alias = parse_ext_manifest(alias_url, true)
+    assert !r_alias.ok
+    let has_multi = for d in r_alias.diagnostics {
+        if d.code == "ext.manifest.multiple_targets" { break true }
+    } else { false }
+    assert has_multi
+
+    let alias_argv = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nargv = [\"/bin/echo\", \"a\"]\ncommand = [\"/bin/echo\", \"b\"]\n"
+    assert !parse_ext_manifest(alias_argv, true).ok
+
+    // Separate [[commands]] tables may each define their own `url`.
+    let two_cmds = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"one\"\ntitle = \"One\"\nurl = \"https://example.org/1\"\n[[commands]]\nname = \"two\"\ntitle = \"Two\"\nurl = \"https://example.org/2\"\n"
+    assert parse_ext_manifest(two_cmds, true).ok
+}

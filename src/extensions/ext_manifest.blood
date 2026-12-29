@@ -372,9 +372,17 @@ priv fn ext_apply_cmd_kv(mut cmd: ExtCommandSpec, key: str, val: TomlVal, line: 
             }
         }
     } else if key == "url" || key == "open" {
-        if ext_expect_str(val, line, key, mut diags) is .Some(s) { cmd.url = std.text.trim(s) }
+        if cmd.url.len() > 0 {
+            ext_push_err(mut diags, line, "ext.manifest.multiple_targets", "command sets both 'url' and 'open' (choose one)")
+        } else if ext_expect_str(val, line, key, mut diags) is .Some(s) {
+            cmd.url = std.text.trim(s)
+        }
     } else if key == "argv" || key == "command" {
-        if ext_expect_str_list(val, line, key, mut diags) is .Some(xs) { cmd.argv = xs }
+        if cmd.argv.len() > 0 {
+            ext_push_err(mut diags, line, "ext.manifest.multiple_targets", "command sets both 'argv' and 'command' (choose one)")
+        } else if ext_expect_str_list(val, line, key, mut diags) is .Some(xs) {
+            cmd.argv = xs
+        }
     } else if key == "applescript" {
         if ext_expect_str(val, line, key, mut diags) is .Some(s) { cmd.applescript = std.text.trim(s) }
     } else if key == "prompt" {
@@ -556,6 +564,9 @@ priv fn parse_ext_manifest(raw_src: str, strict: bool) -> ExtParseResult {
     let seen_v2 = ExtV2Seen {}
     let diags: Vec<ExtDiagnostic> = []
     let section = TomlSection.Root
+    let section_scope: str = "manifest root"
+    let seen_keys: Map<str, bool> = Map.new()
+    let seen_tables: Map<str, bool> = Map.new()
     while c.pos < c.src.len() {
         toml_skip_ws_and_comments(mut c)
         if c.pos >= c.src.len() { break () }
@@ -584,7 +595,9 @@ priv fn parse_ext_manifest(raw_src: str, strict: bool) -> ExtParseResult {
                 ext_push_err(mut diags, line, "ext.manifest.syntax", "unexpected tokens after section header")
             }
             toml_skip_to_eol(mut c)
+            seen_keys = Map.new()
             if is_array {
+                section_scope = "[[$hdr]]"
                 if hdr == "commands" {
                     m.commands.push(ExtCommandSpec { line })
                     section = TomlSection.Command
@@ -605,6 +618,12 @@ priv fn parse_ext_manifest(raw_src: str, strict: bool) -> ExtParseResult {
                     section = TomlSection.Unknown
                 }
             } else {
+                section_scope = "[$hdr]"
+                if seen_tables.contains(hdr) {
+                    ext_push_err(mut diags, line, "ext.manifest.duplicate_table", "duplicate table '[$hdr]'")
+                } else {
+                    seen_tables.insert(hdr.clone(), true)
+                }
                 if hdr == "capabilities" {
                     section = TomlSection.Capabilities
                 } else if hdr == "budget" {
@@ -652,6 +671,11 @@ priv fn parse_ext_manifest(raw_src: str, strict: bool) -> ExtParseResult {
             ext_push_err(mut diags, c.line, "ext.manifest.syntax", "unexpected trailing tokens after value for '$key'")
         }
         toml_skip_to_eol(mut c)
+        if seen_keys.contains(key) {
+            ext_push_err(mut diags, line, "ext.manifest.duplicate_key", "duplicate key '$key' in $section_scope")
+            continue
+        }
+        seen_keys.insert(key.clone(), true)
 
         match section {
             TomlSection.Root => ext_apply_root_kv(mut m, mut seen_v2, key, val, line, strict, mut diags)

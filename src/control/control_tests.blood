@@ -570,3 +570,134 @@ test "cli_try_run_subcommand rejects malformed --ocr-worker without launching GU
         assert !CLI_USAGE.contains("--ocr-worker")
     }
 }
+
+test "MCP switchblade_quicklinks_add updates via orig_keyword while protecting colliding creates" {
+    let list_raw = mcp_tools_list_json()
+    assert list_raw.contains("\"orig_keyword\":{\"type\":\"string\"}")
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        provide { switchblade_host.DesktopHost, Store.Live } {
+            let tmp = std.os.temp_dir("/tmp", "sb_mcp_ql_upd")?
+            let iso_home = resolve_store_home("/Users/demo", tmp)
+            let c1 = mcp_handle_line(iso_home, "", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"switchblade_quicklinks_add\",\"arguments\":{\"keyword\":\"desk\",\"name\":\"Desk\",\"url\":\"https://example.invalid/a?q={query}\"}}}") ?? ""
+            assert c1.contains("\"isError\":false")
+            // Creating again without orig_keyword still refuses to clobber the existing entry.
+            let c_dup = mcp_handle_line(iso_home, "", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"switchblade_quicklinks_add\",\"arguments\":{\"keyword\":\"desk\",\"name\":\"Desk\",\"url\":\"https://example.invalid/b?q={query}\"}}}") ?? ""
+            assert c_dup.contains("\"isError\":true") && c_dup.contains("already used")
+            // Updating in place with orig_keyword succeeds and keeps a single entry.
+            let c_upd = mcp_handle_line(iso_home, "", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"switchblade_quicklinks_add\",\"arguments\":{\"keyword\":\"desk\",\"orig_keyword\":\"desk\",\"name\":\"Desk\",\"url\":\"https://example.invalid/b?q={query}\"}}}") ?? ""
+            assert c_upd.contains("\"isError\":false")
+            let listed = ctl_dispatch_offline(iso_home, "{\"op\":\"quicklinks.list\"}")
+            assert listed.contains("https://example.invalid/b?q={query}")
+            assert !listed.contains("https://example.invalid/a?q={query}")
+            // Renaming onto an unrelated existing keyword is still rejected.
+            let c_other = mcp_handle_line(iso_home, "", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"switchblade_quicklinks_add\",\"arguments\":{\"keyword\":\"other\",\"name\":\"Other\",\"url\":\"https://example.invalid/o\"}}}") ?? ""
+            assert c_other.contains("\"isError\":false")
+            let c_clash = mcp_handle_line(iso_home, "", "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"switchblade_quicklinks_add\",\"arguments\":{\"keyword\":\"other\",\"orig_keyword\":\"desk\",\"name\":\"Desk\",\"url\":\"https://example.invalid/b?q={query}\"}}}") ?? ""
+            assert c_clash.contains("\"isError\":true")
+            let _ = try std.sys.Fs.remove_tree(tmp)
+        }
+    }
+}
+
+test "MCP tool calls reject undeclared arguments and accept integral limits like 1.0" {
+    // Every published schema property must be allowed by mcp_shape_allows_key.
+    for i in 0..MCP_TOOLS.len() {
+        let shape = MCP_TOOLS[i].shape
+        let schema = json_parse(mcp_shape_schema(shape)) ?? std.json.Value.Null
+        if json_get(schema, "properties") is .Some(std.json.Value.Object { keys, .. }) {
+            for j in 0..keys.len() { assert mcp_shape_allows_key(shape, keys[j]) }
+        } else { assert false }
+        assert !mcp_shape_allows_key(shape, "undeclared_extra_field")
+    }
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limits\":1}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limits\":null}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_switch_mode", json_parse("{\"mode\":\"settings\",\"revial\":true}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_status", json_parse("{\"extra\":1}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_status", json_parse("[]") ?? std.json.Value.Null) is .None
+
+    let s1 = mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":1}") ?? std.json.Value.Null) ?? ""
+    let s1f = mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":1.0}") ?? std.json.Value.Null) ?? ""
+    assert s1.len() > 0 && s1 == s1f && json_u64(json_parse(s1f) ?? std.json.Value.Null, "limit", 99) == 1
+    let s0 = mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":0.0}") ?? std.json.Value.Null) ?? ""
+    assert json_u64(json_parse(s0) ?? std.json.Value.Null, "limit", 99) == 0
+    let se = mcp_build_ctl_request("switchblade_logs_tail", json_parse("{\"limit\":1.5e1}") ?? std.json.Value.Null) ?? ""
+    assert json_u64(json_parse(se) ?? std.json.Value.Null, "limit", 99) == 15
+    let l1 = mcp_build_ctl_request("switchblade_logs_tail", json_parse("{\"limit\":1.0}") ?? std.json.Value.Null) ?? ""
+    assert json_u64(json_parse(l1) ?? std.json.Value.Null, "limit", 99) == 1
+    let s_max = mcp_build_ctl_request("switchblade_logs_tail", json_parse("{\"limit\":4294967295.0}") ?? std.json.Value.Null) ?? ""
+    assert json_u64(json_parse(s_max) ?? std.json.Value.Null, "limit", 0) == 4294967295
+
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":1.5}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":-1}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":-1.0}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":4294967296.0}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":1e99999999999999999999}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_search", json_parse("{\"query\":\"time\",\"limit\":\"1\"}") ?? std.json.Value.Null) is .None
+    assert mcp_build_ctl_request("switchblade_logs_tail", json_parse("{\"limit\":2.25}") ?? std.json.Value.Null) is .None
+}
+
+test "ctl snippets remove prefers exact keyword over matching name in either order and rejects ambiguity" {
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        provide { switchblade_host.DesktopHost, Store.Live } {
+            for rev in [false, true] {
+                let tmp = std.os.temp_dir("/tmp", "sb_snip_rm")?
+                let iso_home = resolve_store_home("/Users/demo", tmp)
+                assert save_snippets_tsv_raw(iso_home, "SWITCHBLADE_SNIPPETS_V1\n", .None)
+                let a = ctl_req_json("snippets.add", CtlSnippetAddArgs { keyword: ";reply", name: "Signature", content: "Keep this" })
+                let b = ctl_req_json("snippets.add", CtlSnippetAddArgs { keyword: "signature", name: "Closer", content: "Remove this" })
+                if rev {
+                    assert ctl_response_is_ok(ctl_dispatch_offline(iso_home, b))
+                    assert ctl_response_is_ok(ctl_dispatch_offline(iso_home, a))
+                } else {
+                    assert ctl_response_is_ok(ctl_dispatch_offline(iso_home, a))
+                    assert ctl_response_is_ok(ctl_dispatch_offline(iso_home, b))
+                }
+                let rm = ctl_dispatch_offline(iso_home, ctl_req_json("snippets.remove", CtlKeywordArgs { keyword: "signature" }))
+                assert ctl_response_is_ok(rm)
+                let listed = ctl_dispatch_offline(iso_home, "{\"op\":\"snippets.list\"}")
+                assert listed.contains("Keep this") && listed.contains(";reply")
+                assert !listed.contains("Remove this") && !listed.contains("Closer")
+                let _ = try std.sys.Fs.remove_tree(tmp)
+            }
+            // Unique name lookup still works; duplicate names refuse instead of deleting the first row.
+            let st = SnippetStore.new()
+            let _ = SnippetStore.add(mut st, SnippetInput { keyword: ";one", name: "Shared", symbol: "", content: "1" })
+            let _ = SnippetStore.add(mut st, SnippetInput { keyword: ";two", name: "Shared", symbol: "", content: "2" })
+            let u = SnippetStore.add(mut st, SnippetInput { keyword: "", name: "Unique", symbol: "", content: "3" })
+            assert ctl_find_snippet_by_kw(st, "shared") is .Err
+            assert ctl_find_snippet_by_kw(st, "unique") == Result<SnippetId, str>.Ok(u)
+        }
+    }
+}
+
+test "ctl preserves literal --reveal for search and snippets add and rejects missing mode names" {
+    assert cli_join_from(["search", "--reveal"], 1, false) == "--reveal"
+    assert cli_join_from(["snippets", "add", ";show", "Show", "switchblade", "ctl", "mode", "timers", "--reveal"], 4, false) == "switchblade ctl mode timers --reveal"
+    assert cli_join_from(["toast", "hello", "--reveal"], 1, true) == "hello"
+    assert cli_join_from(["run", "Safari", "--reveal"], 1, true) == "Safari"
+
+    assert cli_opt_flag_value(["inspect"], 1, "--mode") == Result<str, str>.Ok("")
+    assert cli_opt_flag_value(["inspect", "--mode", "timers"], 1, "--mode") == Result<str, str>.Ok("timers")
+    assert cli_opt_flag_value(["inspect", "--mode"], 1, "--mode") is .Err
+    assert cli_opt_flag_value(["inspect", "--mode", ""], 1, "--mode") is .Err
+
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        provide { switchblade_host.DesktopHost, Store.Live } {
+            let tmp = std.os.temp_dir("/tmp", "sb_ctl_cli")?
+            let iso_home = resolve_store_home("/Users/demo", tmp)
+            assert save_snippets_tsv_raw(iso_home, "SWITCHBLADE_SNIPPETS_V1\n", .None)
+            assert cli_try_run_subcommand(["ctl", "mode"], iso_home) is .Some(2)
+            assert cli_try_run_subcommand(["ctl", "mode", "--reveal"], iso_home) is .Some(2)
+            assert cli_try_run_subcommand(["ctl", "mode", ""], iso_home) is .Some(2)
+            assert cli_try_run_subcommand(["ctl", "inspect", "--mode"], iso_home) is .Some(2)
+            assert cli_try_run_subcommand(["ctl", "inspect", "--mode", ""], iso_home) is .Some(2)
+
+            assert cli_try_run_subcommand(["ctl", "snippets", "add", ";show", "Show", "switchblade", "ctl", "mode", "timers", "--reveal"], iso_home) is .Some(0)
+            assert cli_try_run_subcommand(["ctl", "snippets", "add", ";only", "Only", "--reveal"], iso_home) is .Some(0)
+            let listed = ctl_dispatch_offline(iso_home, "{\"op\":\"snippets.list\"}")
+            assert listed.contains("switchblade ctl mode timers --reveal")
+            assert listed.contains("\"content\":\"--reveal\"")
+            let _ = try std.sys.Fs.remove_tree(tmp)
+        }
+    }
+}

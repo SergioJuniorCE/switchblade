@@ -168,11 +168,11 @@ priv fn cli_strip_socket_flag(args: Vec<str>) -> (str, Vec<str>, bool) {
     (sock, rest, missing)
 }
 
-priv fn cli_join_from(args: Vec<str>, start: u64) -> str {
+priv fn cli_join_from(args: Vec<str>, start: u64, strip_reveal: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(64)
     let wrote = false
     for i in start..args.len() {
-        if args[i] == "--reveal" { continue }
+        if strip_reveal && args[i] == "--reveal" { continue }
         if wrote { out.push_str(" ") }
         out.push_str(args[i])
         wrote = true
@@ -194,6 +194,20 @@ priv fn cli_opt_flag(args: Vec<str>, start: u64, flag: str) -> str {
         i = i + 1
     }
     ""
+}
+
+priv fn cli_opt_flag_value(args: Vec<str>, start: u64, flag: str) -> Result<str, str> {
+    let i = start
+    while i < args.len() {
+        if args[i] == flag {
+            if i + 1 >= args.len() || std.text.trim(args[i + 1]).len() == 0 {
+                return .Err("switchblade: $flag needs a value")
+            }
+            return .Ok(args[i + 1].clone())
+        }
+        i = i + 1
+    }
+    .Ok("")
 }
 
 priv fn cli_print_ctl(home: str, explicit_sock: str, req_json: str) -> u8 needs { AppServices, std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Env } {
@@ -221,7 +235,13 @@ priv fn cli_exec_subcommand(sub_args: Vec<str>, home: str, sock: str) -> u8 need
     if cmd == "ext" || cmd == "extensions" { return cli_run_ext_subcommand(sub_args, home) }
     if cmd == "status" || cmd == "state" { return cli_print_ctl(home, sock, ctl_op_req_json("status")) }
     if cmd == "inspect" {
-        return cli_print_ctl(home, sock, ctl_req_json("inspect", CtlInspectArgs { mode: cli_opt_flag(sub_args, 1, "--mode") }))
+        match cli_opt_flag_value(sub_args, 1, "--mode") {
+            .Ok(mode) => return cli_print_ctl(home, sock, ctl_req_json("inspect", CtlInspectArgs { mode }))
+            .Err(error) => {
+                let _ = std.os.eprint("$error\n") ?? ()
+                return 2
+            }
+        }
     }
     if cmd == "screenshot" {
         if sub_args.len() < 2 {
@@ -250,17 +270,20 @@ priv fn cli_exec_subcommand(sub_args: Vec<str>, home: str, sock: str) -> u8 need
         return cli_print_ctl(home, sock, ctl_req_json("reload_shaders", args))
     }
     if cmd == "mode" {
-        let m = if sub_args.len() >= 2 && sub_args[1] != "--reveal" { sub_args[1].clone() } else { "root" }
-        return cli_print_ctl(home, sock, ctl_req_json("mode", CtlModeArgs { mode: m, reveal: cli_has_flag(sub_args, 1, "--reveal") }))
+        if sub_args.len() < 2 || sub_args[1] == "--reveal" || std.text.trim(sub_args[1]).len() == 0 {
+            let _ = std.os.eprint("usage: switchblade mode <name> [--reveal]\n") ?? ()
+            return 2
+        }
+        return cli_print_ctl(home, sock, ctl_req_json("mode", CtlModeArgs { mode: sub_args[1].clone(), reveal: cli_has_flag(sub_args, 2, "--reveal") }))
     }
     if cmd == "toast" {
-        return cli_print_ctl(home, sock, ctl_req_json("toast", CtlToastArgs { message: cli_join_from(sub_args, 1), reveal: cli_has_flag(sub_args, 1, "--reveal") }))
+        return cli_print_ctl(home, sock, ctl_req_json("toast", CtlToastArgs { message: cli_join_from(sub_args, 1, true), reveal: cli_has_flag(sub_args, 1, "--reveal") }))
     }
     if cmd == "search" {
-        return cli_print_ctl(home, sock, ctl_req_json("search", CtlSearchArgs { query: cli_join_from(sub_args, 1), limit: 12 }))
+        return cli_print_ctl(home, sock, ctl_req_json("search", CtlSearchArgs { query: cli_join_from(sub_args, 1, false), limit: 12 }))
     }
     if cmd == "run" {
-        return cli_print_ctl(home, sock, ctl_req_json("run", CtlRunArgs { command: cli_join_from(sub_args, 1), reveal: cli_has_flag(sub_args, 1, "--reveal") }))
+        return cli_print_ctl(home, sock, ctl_req_json("run", CtlRunArgs { command: cli_join_from(sub_args, 1, true), reveal: cli_has_flag(sub_args, 1, "--reveal") }))
     }
     if cmd == "quicklinks" {
         let sub = if sub_args.len() >= 2 { sub_args[1].clone() } else { "list" }
@@ -283,7 +306,7 @@ priv fn cli_exec_subcommand(sub_args: Vec<str>, home: str, sock: str) -> u8 need
         let sub = if sub_args.len() >= 2 { sub_args[1].clone() } else { "list" }
         if sub == "list" { return cli_print_ctl(home, sock, ctl_op_req_json("snippets.list")) }
         if sub == "add" && sub_args.len() >= 5 {
-            let args = CtlSnippetAddArgs { keyword: sub_args[2].clone(), name: sub_args[3].clone(), content: cli_join_from(sub_args, 4) }
+            let args = CtlSnippetAddArgs { keyword: sub_args[2].clone(), name: sub_args[3].clone(), content: cli_join_from(sub_args, 4, false) }
             return cli_print_ctl(home, sock, ctl_req_json("snippets.add", args))
         }
         if sub == "remove" && sub_args.len() >= 3 {

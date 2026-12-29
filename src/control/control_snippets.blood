@@ -41,7 +41,10 @@ priv fn ctl_mutate_snippets(
         ControlOp.SnippetsRemove => {
             let kw = json_trimmed(req, "keyword")
             if kw.len() == 0 { return CtlSnippetMutation { reply: ctl_err_json("keyword is required") } }
-            let id = ctl_find_snippet_by_kw(store, kw) ?? return CtlSnippetMutation { reply: ctl_err_json("snippet not found: $kw") }
+            let id = match ctl_find_snippet_by_kw(store, kw) {
+                .Ok(found) => found
+                .Err(msg) => return CtlSnippetMutation { reply: ctl_err_json(msg) }
+            }
             let index = SnippetStore.index_of(store, id) ?? return CtlSnippetMutation { reply: ctl_err_json("snippet not found: $kw") }
             change = SnippetChange.Remove { index }
             let _ = SnippetStore.delete(mut store, id)

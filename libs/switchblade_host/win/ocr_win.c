@@ -689,7 +689,8 @@ static bool screen_pick(RECT *out) {
     if (SetLayeredWindowAttributes(w, RGB(255,255,255), 84, LWA_COLORKEY | LWA_ALPHA) &&
         SetTimer(w, 1, 120000, NULL)) {
         ShowWindow(w, SW_SHOW);
-        if (!SetForegroundWindow(w) && GetForegroundWindow() != w) p.done = TRUE;
+        (void)SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        if (SetForegroundWindow(w) || GetForegroundWindow() == w) (void)SetFocus(w);
         MSG msg;
         while (!p.done && GetMessageW(&msg, NULL, 0, 0) > 0) {
             TranslateMessage(&msg);
@@ -796,8 +797,8 @@ uint64_t switchblade_mac_screen_ocr_read(uint64_t host, uint8_t *buf, uint64_t c
     AcquireSRWLockExclusive(&screen_lock);
     size_t len = strlen(screen_record);
     if (len) {
-        if (len <= cap) memcpy(buf, screen_record, len);
-        else len = 0;
+        if (len > cap) len = ocr_utf8_floor((const uint8_t *)screen_record, len, (size_t)cap);
+        if (len) memcpy(buf, screen_record, len);
         SecureZeroMemory(screen_record, sizeof(screen_record));
         InterlockedExchange(&screen_busy, 0);
     }

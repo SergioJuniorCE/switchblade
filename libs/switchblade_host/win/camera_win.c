@@ -75,6 +75,7 @@ typedef struct {
     int index;
     uint64_t host;
     HANDLE stop;
+    HANDLE prev_thread;
 } CameraJob;
 
 typedef struct {
@@ -91,6 +92,7 @@ typedef struct {
     CameraFrame spare;
     HANDLE thread;
     HANDLE stop;
+    HANDLE retiring;
 } CameraState;
 
 static CameraState g_cam;
@@ -509,7 +511,25 @@ static DWORD WINAPI camera_worker(LPVOID param) {
     uint32_t failure = SBCAM_STATUS_NO_CAMERA;
     bool stopped = false;
 
-    if (camera_mf_ready() && !camera_stop_requested(job)) {
+    if (job->prev_thread) {
+        HANDLE waits[2] = { job->stop, job->prev_thread };
+        DWORD wr = WaitForMultipleObjects(2u, waits, FALSE, 10000u);
+        if (wr == WAIT_OBJECT_0) {
+            stopped = true;
+            CameraState *s = camera_state();
+            if (s) {
+                EnterCriticalSection(&s->lock);
+                if (!s->retiring) { s->retiring = job->prev_thread; job->prev_thread = NULL; }
+                LeaveCriticalSection(&s->lock);
+            }
+        }
+        if (job->prev_thread) {
+            CloseHandle(job->prev_thread);
+            job->prev_thread = NULL;
+        }
+    }
+
+    if (!stopped && camera_mf_ready() && !camera_stop_requested(job)) {
         wchar_t names[SBCAM_MAX_DEVICES][SBCAM_DEVICE_NAME_MAX];
         int name_count = 0;
         if (camera_enum_activates(&devs, &dev_count, names, &name_count) &&
@@ -646,8 +666,16 @@ static void camera_stop_stream(uint64_t host, bool clear_texture) {
     }
     if (stop) (void)SetEvent(stop);
     if (th) {
-        (void)WaitForSingleObject(th, wait_ms);
-        CloseHandle(th);
+        if (WaitForSingleObject(th, wait_ms) == WAIT_TIMEOUT && s) {
+            // Keep the handle so the next worker can wait off the UI thread before reopening.
+            EnterCriticalSection(&s->lock);
+            HANDLE old = s->retiring;
+            s->retiring = th;
+            LeaveCriticalSection(&s->lock);
+            if (old) CloseHandle(old);
+        } else {
+            CloseHandle(th);
+        }
     }
     if (stop) CloseHandle(stop);
     if (clear_texture && host != 0u) (void)blood_ui_clear_external_texture(host, SBCAM_EXTERNAL_SLOT);
@@ -721,14 +749,25 @@ static uint32_t camera_start_stream(uint64_t host, int index) {
     job->index = pick;
     job->host = host;
     job->stop = stop_worker;
+    HANDLE prev_thread = NULL;
+    EnterCriticalSection(&s->lock);
+    prev_thread = s->retiring;
+    s->retiring = NULL;
+    LeaveCriticalSection(&s->lock);
+    job->prev_thread = prev_thread;
     HANDLE th = CreateThread(NULL, 0u, camera_worker, job, 0u, NULL);
     if (!th) {
+        if (prev_thread) {
+            EnterCriticalSection(&s->lock);
+            if (!s->retiring) { s->retiring = prev_thread; prev_thread = NULL; }
+            LeaveCriticalSection(&s->lock);
+            if (prev_thread) CloseHandle(prev_thread);
+        }
         CloseHandle(stop_worker);
         CloseHandle(stop_ui);
         free(job);
         return camera_fail_start(epoch, SBCAM_STATUS_NO_CAMERA);
     }
-    CloseHandle(stop_worker);
     EnterCriticalSection(&s->lock);
     if (s->epoch == epoch && s->active) {
         s->thread = th;

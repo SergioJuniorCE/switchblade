@@ -1611,7 +1611,7 @@ static uint32_t shape_utf16(
                             | (wstr[cl] == L' ' ? UI_CLUSTER_SPACE : 0u)
                             | ((run_is_symbol || cp_is_pua_icon(wstr, cl, wlen)) ? UI_CLUSTER_ICON : 0u);
                         t->shaped[out_n++] = (ShapedGlyph){
-                            .face = run_face,
+                            .face = (release_run_face && run_face_id == 0u) ? NULL : run_face,
                             .face_id = run_face_id,
                             .gid = t->sh_gids[gi],
                             .em_q4 = run_em_q4,

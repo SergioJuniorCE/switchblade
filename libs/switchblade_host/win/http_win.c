@@ -405,8 +405,13 @@ static DWORD WINAPI http_worker(LPVOID param) {
 
         size_t mlen = http_format_meta(meta, sizeof(meta), has_loc ? loc : NULL, ctype, etag, peers);
         if (streaming) {
-            (void)http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'H', rflags, (uint16_t)status,
-                                (const uint8_t *)meta, mlen, NULL, 0u);
+            if (!http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'H', rflags, (uint16_t)status,
+                               (const uint8_t *)meta, mlen, NULL, 0u)) {
+                http_slot_close_req(j->slot_idx);
+                WinHttpCloseHandle(hconn);
+                http_push_err(j, "queue_overflow");
+                goto done;
+            }
             uint8_t *chunk = (uint8_t *)malloc(SB_HTTP_MAX_CHUNK);
             if (!chunk) { http_slot_close_req(j->slot_idx); WinHttpCloseHandle(hconn); http_push_err(j, "oom"); goto done; }
             size_t seen = 0u;
@@ -426,14 +431,22 @@ static DWORD WINAPI http_worker(LPVOID param) {
                     break;
                 }
                 seen += got;
-                (void)http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'C', 0u, (uint16_t)status, NULL, 0u, chunk, got);
+                if (!http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'C', 0u, (uint16_t)status, NULL, 0u, chunk, got)) {
+                    rflags |= SB_HTTP_RFLAG_TRUNCATED;
+                    break;
+                }
             }
             DWORD err = GetLastError();
             free(chunk);
             http_slot_close_req(j->slot_idx); WinHttpCloseHandle(hconn);
             if (!atomic_load(&g_slots[j->slot_idx].cancelled)) {
-                if (ok) (void)http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'D', rflags, (uint16_t)status, NULL, 0u, NULL, 0u);
-                else http_push_err(j, err == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network_error");
+                if (ok) {
+                    if (!http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'D', rflags, (uint16_t)status, NULL, 0u, NULL, 0u)) {
+                        http_push_err(j, "queue_overflow");
+                    }
+                } else {
+                    http_push_err(j, err == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network_error");
+                }
             }
             goto done;
         }
@@ -475,9 +488,14 @@ static DWORD WINAPI http_worker(LPVOID param) {
         DWORD err = GetLastError();
         http_slot_close_req(j->slot_idx); WinHttpCloseHandle(hconn);
         if (!atomic_load(&g_slots[j->slot_idx].cancelled)) {
-            if (ok) (void)http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'R', rflags, (uint16_t)status,
-                                        (const uint8_t *)meta, mlen, buf, blen_out);
-            else http_push_err(j, err == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network_error");
+            if (ok) {
+                if (!http_push_raw(j->host, j->req_id, (int)j->slot_idx, 'R', rflags, (uint16_t)status,
+                                   (const uint8_t *)meta, mlen, buf, blen_out)) {
+                    http_push_err(j, "queue_overflow");
+                }
+            } else {
+                http_push_err(j, err == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network_error");
+            }
         }
         free(buf);
         goto done;

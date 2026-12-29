@@ -2113,9 +2113,52 @@ static bool sb_path_prefix_i(const wchar_t *path, const wchar_t *dir) {
 }
 
 static bool sb_under_home(const wchar_t *path) {
+    if (!path || !path[0]) return false;
     wchar_t home[SB_WPATH];
     DWORD n = GetEnvironmentVariableW(L"USERPROFILE", home, SB_WPATH);
-    return n > 0u && n < SB_WPATH && sb_path_prefix_i(path, home);
+    if (n == 0u || n >= SB_WPATH) return false;
+    wchar_t home_full[SB_WPATH];
+    DWORD hn = GetFullPathNameW(home, SB_WPATH, home_full, NULL);
+    if (hn == 0u || hn >= SB_WPATH) return false;
+    while (hn > 0u && (home_full[hn - 1u] == L'\\' || home_full[hn - 1u] == L'/')) home_full[--hn] = 0;
+    wchar_t path_full[SB_WPATH];
+    DWORD pn = GetFullPathNameW(path, SB_WPATH, path_full, NULL);
+    if (pn == 0u || pn >= SB_WPATH) return false;
+    while (pn > 0u && (path_full[pn - 1u] == L'\\' || path_full[pn - 1u] == L'/')) path_full[--pn] = 0;
+    return hn > 0u && pn > hn && sb_path_prefix_i(path_full, home_full);
+}
+
+static bool sb_safe_dir_segment_w(const wchar_t *s) {
+    if (!s || !s[0]) return false;
+    bool has_name_char = false;
+    for (const wchar_t *p = s; *p; p++) {
+        wchar_t c = *p;
+        if (c < L' ' || c == L'\\' || c == L'/' || c == L':') return false;
+        if (c != L'.' && c != L' ') has_name_char = true;
+    }
+    return has_name_char;
+}
+
+static bool sb_join_child_dir_w(wchar_t *out, size_t cap, const wchar_t *root, const wchar_t *seg) {
+    if (!out || cap == 0u || !root || !root[0] || !sb_safe_dir_segment_w(seg)) return false;
+    wchar_t root_full[SB_WPATH];
+    DWORD rn = GetFullPathNameW(root, SB_WPATH, root_full, NULL);
+    if (rn == 0u || rn >= SB_WPATH) return false;
+    while (rn > 0u && (root_full[rn - 1u] == L'\\' || root_full[rn - 1u] == L'/')) root_full[--rn] = 0;
+    if (rn == 0u) return false;
+    wchar_t raw[SB_WPATH];
+    if (!sb_join_w(raw, SB_WPATH, root_full, seg)) return false;
+    wchar_t cand_full[SB_WPATH];
+    DWORD cn = GetFullPathNameW(raw, SB_WPATH, cand_full, NULL);
+    if (cn == 0u || cn >= SB_WPATH) return false;
+    while (cn > 0u && (cand_full[cn - 1u] == L'\\' || cand_full[cn - 1u] == L'/')) cand_full[--cn] = 0;
+    if (cn <= rn || !sb_path_prefix_i(cand_full, root_full)) return false;
+    DWORD attr = GetFileAttributesW(cand_full);
+    if (attr == INVALID_FILE_ATTRIBUTES) return false;
+    if ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0u || (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0u) return false;
+    if ((size_t)cn + 1u > cap) return false;
+    memcpy(out, cand_full, ((size_t)cn + 1u) * sizeof(wchar_t));
+    return true;
 }
 
 static int sb_uninst_match_score(const SbUninstEntry *e, const wchar_t *exe, const wchar_t *name, const wchar_t *app_dir) {
@@ -2137,12 +2180,14 @@ static int sb_uninst_match_score(const SbUninstEntry *e, const wchar_t *exe, con
     return score;
 }
 
-static uint64_t sb_path_size_rec(const wchar_t *path, uint32_t *entries, ULONGLONG deadline) {
-    if (!path || !path[0] || *entries >= 40000u || GetTickCount64() >= deadline) return 0;
-    wchar_t pat[SB_WPATH];
-    if (!sb_join_w(pat, SB_WPATH, path, L"*")) return 0;
+#define SB_PATH_SIZE_MAX_DEPTH 48u
+
+static uint64_t sb_path_size_rec(const wchar_t *path, uint32_t *entries, ULONGLONG deadline, uint32_t depth) {
+    if (!path || !path[0] || depth >= SB_PATH_SIZE_MAX_DEPTH || *entries >= 40000u || GetTickCount64() >= deadline) return 0;
+    wchar_t buf[SB_WPATH];
+    if (!sb_join_w(buf, SB_WPATH, path, L"*")) return 0;
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(pat, &fd);
+    HANDLE h = FindFirstFileW(buf, &fd);
     if (h == INVALID_HANDLE_VALUE) {
         DWORD attr = GetFileAttributesW(path);
         if (attr == INVALID_FILE_ATTRIBUTES) return 0;
@@ -2153,12 +2198,11 @@ static uint64_t sb_path_size_rec(const wchar_t *path, uint32_t *entries, ULONGLO
     do {
         if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
         if (*entries >= 40000u || GetTickCount64() >= deadline) break;
-        wchar_t child[SB_WPATH];
-        if (!sb_join_w(child, SB_WPATH, path, fd.cFileName)) continue;
+        if (!sb_join_w(buf, SB_WPATH, path, fd.cFileName)) continue;
         (*entries)++;
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            total += sb_path_size_rec(child, entries, deadline);
+            total += sb_path_size_rec(buf, entries, deadline, depth + 1u);
         } else {
             ULARGE_INTEGER u;
             u.LowPart = fd.nFileSizeLow;
@@ -2173,7 +2217,7 @@ static uint64_t sb_path_size_rec(const wchar_t *path, uint32_t *entries, ULONGLO
 static uint64_t sb_path_size(const wchar_t *path) {
     uint32_t entries = 0;
     ULONGLONG deadline = GetTickCount64() + 120u;
-    if (sb_path_isdir_w(path)) return sb_path_size_rec(path, &entries, deadline);
+    if (sb_path_isdir_w(path)) return sb_path_size_rec(path, &entries, deadline, 0u);
     WIN32_FILE_ATTRIBUTE_DATA fad;
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) return 0;
     ULARGE_INTEGER u;
@@ -2264,9 +2308,9 @@ static void sb_uninstall_scan_work(uint64_t host, wchar_t *app) {
     sb_u8_cstr(&out, "UNINSTALL_SCAN_V1\nMETA\t");
     sb_u8_wide(&out, meta_name); sb_u8_ch(&out, '\t');
     if (best.have) {
-        char key[1200];
-        int kn = snprintf(key, sizeof(key), "%ls\\%ls", best.entry.hive, best.entry.key);
-        if (kn > 0) sb_u8_cstr(&out, key);
+        sb_u8_wide(&out, best.entry.hive);
+        sb_u8_ch(&out, '\\');
+        sb_u8_wide(&out, best.entry.key);
     } else if (is_store) {
         sb_u8_wide(&out, app);
     }
@@ -2289,9 +2333,10 @@ static void sb_uninstall_scan_work(uint64_t host, wchar_t *app) {
         }
         sb_u8_cstr(&out, " uninstaller");
         sb_u8_ch(&out, '\t');
-        char key[1200];
-        int kn = snprintf(key, sizeof(key), "uninstall:%ls\\%ls", best.entry.hive, best.entry.key);
-        if (kn > 0) sb_u8_cstr(&out, key);
+        sb_u8_cstr(&out, "uninstall:");
+        sb_u8_wide(&out, best.entry.hive);
+        sb_u8_ch(&out, '\\');
+        sb_u8_wide(&out, best.entry.key);
         sb_u8_ch(&out, '\n');
         items++;
     } else if (best.have && best.entry.install_location[0] && sb_under_home(best.entry.install_location)) {
@@ -2331,7 +2376,7 @@ static void sb_uninstall_scan_work(uint64_t host, wchar_t *app) {
         for (size_t c = 0; c < 2u && items < SB_UNINSTALL_MAX_ITEMS; c++) {
             if (!name_cands[c][0] || (c == 1u && _wcsicmp(name_cands[c], meta_name) == 0)) continue;
             wchar_t cand[SB_WPATH];
-            if (!sb_join_w(cand, SB_WPATH, root, name_cands[c]) || !sb_path_isdir_w(cand)) continue;
+            if (!sb_join_child_dir_w(cand, SB_WPATH, root, name_cands[c])) continue;
             bool dup = false;
             for (size_t a = 0; a < nadded; a++) if (_wcsicmp(added[a], cand) == 0) { dup = true; break; }
             if (dup) continue;
@@ -2348,11 +2393,11 @@ static void sb_uninstall_scan_work(uint64_t host, wchar_t *app) {
         }
         if (best.have && best.entry.publisher[0] && items < SB_UNINSTALL_MAX_ITEMS) {
             wchar_t pubdir[SB_WPATH];
-            if (!sb_join_w(pubdir, SB_WPATH, root, best.entry.publisher) || !sb_path_isdir_w(pubdir)) continue;
+            if (!sb_join_child_dir_w(pubdir, SB_WPATH, root, best.entry.publisher)) continue;
             for (size_t c = 0; c < 2u && items < SB_UNINSTALL_MAX_ITEMS; c++) {
                 if (!name_cands[c][0] || (c == 1u && _wcsicmp(name_cands[c], meta_name) == 0)) continue;
                 wchar_t cand2[SB_WPATH];
-                if (!sb_join_w(cand2, SB_WPATH, pubdir, name_cands[c]) || !sb_path_isdir_w(cand2)) continue;
+                if (!sb_join_child_dir_w(cand2, SB_WPATH, pubdir, name_cands[c])) continue;
                 bool dup = false;
                 for (size_t a = 0; a < nadded; a++) if (_wcsicmp(added[a], cand2) == 0) { dup = true; break; }
                 if (dup) continue;

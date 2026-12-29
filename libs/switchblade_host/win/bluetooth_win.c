@@ -459,7 +459,8 @@ static void bt_apply_battery(BtWinFact *facts, size_t n, uint64_t addr, int pct)
 
 static void bt_battery_pass(const GUID *class_guid, const wchar_t *enumerator,
                             BtWinFact *facts, size_t n) {
-    HDEVINFO devs = SetupDiGetClassDevsW(class_guid, enumerator, NULL, DIGCF_PRESENT);
+    DWORD flags = DIGCF_PRESENT | (class_guid ? 0u : DIGCF_ALLCLASSES);
+    HDEVINFO devs = SetupDiGetClassDevsW(class_guid, enumerator, NULL, flags);
     if (devs == INVALID_HANDLE_VALUE) return;
     SP_DEVINFO_DATA info;
     for (DWORD i = 0u;; i++) {

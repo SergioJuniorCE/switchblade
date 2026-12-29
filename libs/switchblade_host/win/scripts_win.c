@@ -818,8 +818,8 @@ static wchar_t *wb_build_env(const wchar_t *arg, const wchar_t *sel) {
 // ---------------------------------------------------------------------------
 typedef struct {
     HANDLE h;
-    const uint8_t *data;
     size_t len;
+    uint8_t data[];
 } WbStdinWriter;
 
 static DWORD WINAPI wb_stdin_thread(LPVOID ptr) {
@@ -1089,12 +1089,12 @@ static bool wb_run_capture_timeout(const wchar_t *app, wchar_t *cmdline, const w
     pi.hThread = NULL;
 
     HANDLE writer = NULL;
-    if (stdin_len > 0u && stdin_buf) {
-        WbStdinWriter *w = (WbStdinWriter *)malloc(sizeof(WbStdinWriter));
+    if (stdin_len > 0u && stdin_buf && stdin_len <= SIZE_MAX - sizeof(WbStdinWriter)) {
+        WbStdinWriter *w = (WbStdinWriter *)malloc(sizeof(WbStdinWriter) + stdin_len);
         if (w) {
             w->h = in_w;
-            w->data = stdin_buf;
             w->len = stdin_len;
+            memcpy(w->data, stdin_buf, stdin_len);
             writer = CreateThread(NULL, 0u, wb_stdin_thread, w, 0u, NULL);
             if (writer) {
                 in_w = INVALID_HANDLE_VALUE;
@@ -1151,7 +1151,10 @@ static bool wb_run_capture_timeout(const wchar_t *app, wchar_t *cmdline, const w
     // the read end of the pipe open so the writer unblocks immediately.
     if (job) CloseHandle(job);
     if (writer) {
-        (void)WaitForSingleObject(writer, 2000u);
+        if (WaitForSingleObject(writer, 2000u) == WAIT_TIMEOUT) {
+            (void)CancelSynchronousIo(writer);
+            (void)WaitForSingleObject(writer, 2000u);
+        }
         CloseHandle(writer);
     }
 
@@ -2467,7 +2470,8 @@ static DWORD WINAPI wb_ctl_accept_thread(LPVOID ptr) {
         int next = (g_ctl_tail + 1) % WB_CTL_SLOTS;
         bool queued = false;
         uint64_t host = 0u;
-        if (InterlockedCompareExchange(&g_ctl_stop, 0, 0) == 0 && next != g_ctl_head) {
+        if (InterlockedCompareExchange(&g_ctl_stop, 0, 0) == 0 &&
+            next != g_ctl_head && !g_ctl_fd_valid[g_ctl_tail]) {
             uint64_t id = g_ctl_next_id++;
             if (g_ctl_fd_valid[g_ctl_tail]) {
                 closesocket(g_ctl_fd[g_ctl_tail]);
@@ -2658,6 +2662,7 @@ uint64_t switchblade_mac_ctl_reply(uint64_t h, uint64_t id, const uint8_t *r, ui
         if (g_ctl_id[i] == id && g_ctl_fd_valid[i]) {
             fd = g_ctl_fd[i];
             g_ctl_fd_valid[i] = false;
+            g_ctl_id[i] = 0u;
             break;
         }
     }

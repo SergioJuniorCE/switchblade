@@ -1799,6 +1799,7 @@ void blood_win_icon_atlas_evict(UiWinIconAtlas *a, const uint8_t *key, uint32_t 
 
 static bool sbw_icon_cache_dir(wchar_t *out, size_t cap) {
     if (!out || cap < 32u) return false;
+    out[0] = 0;
     PWSTR base = NULL;
     bool have = false;
     if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_CREATE, NULL, &base)) && base) {
@@ -1810,6 +1811,7 @@ static bool sbw_icon_cache_dir(wchar_t *out, size_t cap) {
         CoTaskMemFree(base);
     }
     if (!have) {
+        out[0] = 0;
         wchar_t tmp[MAX_PATH];
         DWORD n = GetTempPathW(MAX_PATH, tmp);
         if (n == 0u || n >= MAX_PATH) return false;

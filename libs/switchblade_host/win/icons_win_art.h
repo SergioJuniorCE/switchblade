@@ -538,7 +538,8 @@ static inline void sbwart_ghostty(uint8_t *dst, uint32_t pw, uint32_t ph) {
     sbwart_app_tile(dst, pw, ph, top, bot);
     double w = (double)pw, h = (double)ph;
     double cx = w * 0.5, cy = h * 0.53, side = fmin(w, h);
-    double body[12 * 2];
+    // 11 crown + 1 right edge + 6 hem (3 * 2) + 1 left edge = 19 points.
+    double body[24 * 2];
     uint32_t n = 0u;
     // rounded ghost crown
     for (int i = 0; i <= 10; i++) {

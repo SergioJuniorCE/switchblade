@@ -616,16 +616,15 @@ static void sb_contact_from_xml(const char *doc, const wchar_t *path, SbOut *out
 
 static bool sb_vcard_next_line(const char **cursor, SbOut *line) {
     line->n = 0;
+    line->overflow = false;
     if (line->p) line->p[0] = 0;
     const char *p = *cursor;
     if (!p || !*p) return false;
-    bool any = false;
     for (;;) {
         const char *start = p;
         while (*p && *p != '\r' && *p != '\n') p++;
         if (p > start) {
             sb_out_bytes(line, start, (size_t)(p - start));
-            any = true;
         }
         if (*p == '\r') p++;
         if (*p == '\n') p++;
@@ -636,7 +635,7 @@ static bool sb_vcard_next_line(const char **cursor, SbOut *line) {
         break;
     }
     *cursor = p;
-    return any || line->n > 0u;
+    return true;
 }
 
 static void sb_vcard_unescape(const char *s, char *dst, size_t cap) {
@@ -735,6 +734,7 @@ static void sb_vcard_parse(const char *text, const wchar_t *path, SbOut *out) {
     bool in_card = false;
     int cards = 0;
     while (sb_vcard_next_line(&p, &line)) {
+        if (line.overflow) continue;
         char *s = line.p;
         if (!s) continue;
         while (*s == ' ' || *s == '\t') s++;

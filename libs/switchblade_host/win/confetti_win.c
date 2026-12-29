@@ -516,26 +516,12 @@ static void cf_stop_live(void) {
 static uint64_t cf_start_live(uint64_t parent, const ConfettiParticle *parts, uint64_t count, const ConfettiUniforms *u) {
     if (!ui_win_is_live_host(parent)) return 0u;
     cf_stop_live();
-    CfLive *l = (CfLive *)calloc(1u, sizeof(CfLive));
-    if (!l) return 0u;
-    uint32_t tw = 0u, th = 0u;
-    if (!cf_texture_size(u, &tw, &th)) { free(l); return 0u; }
-    l->tw = tw; l->th = th;
-    l->count = count < CF_MAX_INSTANCES ? count : CF_MAX_INSTANCES;
-    l->parts = (ConfettiParticle *)malloc((size_t)l->count * sizeof(ConfettiParticle));
-    l->canvas = (float *)malloc((size_t)tw * th * 4u * sizeof(float));
-    l->field = (float *)malloc((size_t)tw * th * 2u * sizeof(float));
-    l->bgra = (uint8_t *)malloc((size_t)tw * th * 4u);
-    if (!l->parts || !l->canvas || !l->field || !l->bgra) { cf_free_live(l); return 0u; }
-    memcpy(l->parts, parts, (size_t)l->count * sizeof(ConfettiParticle));
-    l->u = *u;
-
     HWND src = (HWND)ui_win_hwnd_for_host(parent);
     HMONITOR mon = MonitorFromWindow(src, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi;
     memset(&mi, 0, sizeof(mi));
     mi.cbSize = sizeof(mi);
-    if (!mon || !GetMonitorInfoW(mon, &mi)) { cf_free_live(l); return 0u; }
+    if (!mon || !GetMonitorInfoW(mon, &mi)) return 0u;
     UINT dpi = src ? GetDpiForWindow(src) : 96u;
     if (dpi < 48u) dpi = 96u;
     float scale = (float)dpi / 96.0f;
@@ -544,15 +530,47 @@ static uint64_t cf_start_live(uint64_t parent, const ConfettiParticle *parts, ui
     if (w_pt < 16u) w_pt = 16u;
     if (h_pt < 16u) h_pt = 16u;
 
+    CfLive *l = (CfLive *)calloc(1u, sizeof(CfLive));
+    if (!l) return 0u;
+    float sx = (float)w_pt / cf_maxf(u->viewport_w, 1.0f);
+    float sy = (float)h_pt / cf_maxf(u->viewport_h, 1.0f);
+    float sr = cf_minf(sx, sy);
+    l->u = *u;
     l->w_pt = w_pt;
     l->h_pt = h_pt;
     l->origin_x = (int32_t)llround((double)mi.rcMonitor.left / (double)scale);
     l->origin_y = (int32_t)llround((double)mi.rcMonitor.top / (double)scale);
     l->u.viewport_w = (float)w_pt;
     l->u.viewport_h = (float)h_pt;
-    l->u.gravity = u->gravity * ((float)h_pt / cf_maxf(u->viewport_h, 1.0f));
+    l->u.gravity = u->gravity * sy;
     l->start_ms = GetTickCount64();
     l->u.elapsed_s = 0.0f;
+
+    uint32_t tw = 0u, th = 0u;
+    if (!cf_texture_size(&l->u, &tw, &th)) { free(l); return 0u; }
+    l->tw = tw; l->th = th;
+    l->count = count < CF_MAX_INSTANCES ? count : CF_MAX_INSTANCES;
+    l->parts = (ConfettiParticle *)malloc((size_t)l->count * sizeof(ConfettiParticle));
+    l->canvas = (float *)malloc((size_t)tw * th * 4u * sizeof(float));
+    l->field = (float *)malloc((size_t)tw * th * 2u * sizeof(float));
+    l->bgra = (uint8_t *)malloc((size_t)tw * th * 4u);
+    if (!l->parts || !l->canvas || !l->field || !l->bgra) { cf_free_live(l); return 0u; }
+    memcpy(l->parts, parts, (size_t)l->count * sizeof(ConfettiParticle));
+    if (sx != 1.0f || sy != 1.0f) {
+        for (uint64_t i = 0u; i < l->count; i++) {
+            ConfettiParticle *p = &l->parts[i];
+            p->x0 *= sx;
+            p->y0 *= sy;
+            p->radius_pt *= sr;
+            if ((p->kind_seed & 7u) == CF_KIND_POOL) {
+                // Pool vx/vy is a dimensionless elongation vector; shape is vertical slide (pt/s).
+                p->shape *= sy;
+            } else {
+                p->vx *= sx;
+                p->vy *= sy;
+            }
+        }
+    }
 
     cf_lock();
     g_cf_live = l;

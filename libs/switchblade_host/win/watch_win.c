@@ -661,7 +661,7 @@ static void ww_drain_cancelled(WinWatch *w) {
         ULONG_PTR key = 0u;
         LPOVERLAPPED pov = NULL;
         BOOL ok = GetQueuedCompletionStatus(w->iocp, &bytes, &key, &pov, 50u);
-        (void)ok;
+        if (!ok && pov == NULL && GetLastError() != WAIT_TIMEOUT) break;
         if (pov != NULL && key >= (ULONG_PTR)WW_KEY_BASE) {
             int ix = (int)(key - (ULONG_PTR)WW_KEY_BASE);
             if (ix >= 0 && ix < w->root_count && pov == &w->roots[ix].ov) {
@@ -771,6 +771,7 @@ static DWORD WINAPI ww_thread(LPVOID arg) {
                 }
             }
         } else if (!ok && pov == NULL && err != WAIT_TIMEOUT) {
+            ww_drain_cancelled(w);
             break;  // the completion port is gone; never spin
         }
 
@@ -831,6 +832,25 @@ static uint64_t ww_shutdown(WinWatch *w) {
         }
     }
     atomic_store(&w->running, false);
+    bool pending_io = false;
+    for (int i = 0; i < w->root_count; i++) {
+        if (w->roots[i].listening) {
+            if (w->roots[i].dir != INVALID_HANDLE_VALUE) {
+                (void)CancelIoEx(w->roots[i].dir, &w->roots[i].ov);
+            }
+            pending_io = true;
+        }
+    }
+    if (pending_io) {
+        // A ReadDirectoryChangesW request is still pending after cancellation; keep WinWatch
+        // (including each root's OVERLAPPED and buffer) alive so the kernel cannot write to
+        // freed memory.
+        if (w->thread) {
+            CloseHandle(w->thread);
+            w->thread = NULL;
+        }
+        return 1u;
+    }
     ww_free(w);
     return 1u;
 }

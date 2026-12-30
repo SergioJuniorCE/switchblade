@@ -260,6 +260,8 @@ test "inject_root_project_hits matches folder/editor, caps hits, exposes actions
 }
 
 test "projects_refresh_from_env lists JetBrains Rider recentSolutions.xml files and folders" {
+    // Uses Linux paths and editor locations, which Windows temp folders cannot stand in for.
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sb-proj-rider-")?
         let base = tmp.path().clone()
@@ -316,6 +318,8 @@ test "projects_refresh_from_env lists JetBrains Rider recentSolutions.xml files 
 }
 
 test "projects_refresh_from_env restores missing projects once their folder or solution reappears" {
+    // Uses Linux paths and editor locations, which Windows temp folders cannot stand in for.
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sb-proj-drive-")?
         let base = tmp.path().clone()

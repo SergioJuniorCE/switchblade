@@ -613,7 +613,7 @@ priv fn eval_convert_in(query: str, rates: RateTable, default_currency: str, fmt
     }
     let (parts, exact_lit) = match conv_parse_query(text, lower, rates, default_currency, fmt.numbers) {
         .Some(q) => (q, true)
-        .None => (conv_parse_computed_query(text, lower, rates, default_currency) ?? return .None, false)
+        .None => (conv_parse_computed_query(text, lower, rates, default_currency, fmt.numbers) ?? return .None, false)
     }
     let result: f64 = if parts.from.kind is ConvKind.Temp && parts.to.kind is ConvKind.Temp {
         conv_temp(parts.value, parts.from.label, parts.to.label)
@@ -701,7 +701,7 @@ priv fn eval_convert_crypto_status_in(query: str, rates: RateTable, loading: boo
     let probe = RateTable { fiat_usd_per: rates.fiat_usd_per, extra_fiat: rates.extra_fiat.clone(), crypto_usd_per: [1.0; 14] }
     let parts = match conv_parse_query(text, lower, probe, default_currency, fmt.numbers) {
         .Some(q) => q
-        .None => conv_parse_computed_query(text, lower, probe, default_currency) ?? return .None
+        .None => conv_parse_computed_query(text, lower, probe, default_currency, fmt.numbers) ?? return .None
     }
     let missing = match conv_missing_crypto_index(parts.from, rates) {
         .Some(i) => i

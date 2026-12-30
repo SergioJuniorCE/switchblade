@@ -255,6 +255,13 @@ test "arithmetic after the target unit applies to the converted amount" {
         return
     }
     assert ans.title == "€40.00" && ans.subtitle == "$100 to EUR / 2" && ans.category == "Currency"
+    // The amount follows the regional number style, as it does without arithmetic.
+    let regional = eval_convert_in("1.500 usd to eur / 2", t, DEFAULT_CURRENCY, LocaleFormat { numbers: NumberStyle.DotComma }) ?? {
+        assert false
+        return
+    }
+    assert regional.copy_text == "600"
+
     assert eval_convert_crypto_status("1 btc to usd / 2", RateTable.offline(), true, DEFAULT_CURRENCY) is .Some
 
     for bad in [

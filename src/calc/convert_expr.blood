@@ -342,7 +342,7 @@ priv fn conv_tail_has_suffix(tail: str) -> bool {
 
 /// Parse a conversion that needs the calculator: an expression source, or arithmetic after the
 /// target unit (`69 usd to mxn / 2`, `100 usd to eur + 10%`).
-priv fn conv_parse_computed_query(raw: str, lower: str, rates: RateTable, default_currency: str) -> Option<ConvQuery> {
+priv fn conv_parse_computed_query(raw: str, lower: str, rates: RateTable, default_currency: str, style: NumberStyle) -> Option<ConvQuery> {
     if conv_parse_expr_query(raw, lower, rates) is .Some(q) { return .Some(q) }
     // Arithmetic never contains a separator, so it can only start after the last one.
     let sep: u64 = 0
@@ -359,7 +359,7 @@ priv fn conv_parse_computed_query(raw: str, lower: str, rates: RateTable, defaul
         if conv_apply_tail(1.0, tail) is .None { continue }
         let head = std.text.trim(lower[0..at])
         let raw_head = if raw.len() == lower.len() { raw[0..head.len()] } else { "" }
-        let q = match conv_parse_query(raw_head, head, rates, default_currency) {
+        let q = match conv_parse_query(raw_head, head, rates, default_currency, style) {
             .Some(plain) => plain
             .None => conv_parse_expr_query(raw_head, head, rates) ?? continue
         }

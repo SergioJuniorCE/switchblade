@@ -124,6 +124,8 @@ test "ssh_parse_config_text parses metadata, skips wildcards/unsafe aliases, and
 }
 
 test "ssh_hosts_refresh_from_home follows Include globs, blocks cycles/traversal/escapes/depth, and caches" {
+    // Runs with Unix path rules and symlinks, neither of which Windows temp folders support.
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sb-ssh-test-")?
         let base = tmp.path().clone()

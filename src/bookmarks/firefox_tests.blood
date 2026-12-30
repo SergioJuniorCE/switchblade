@@ -250,6 +250,8 @@ priv fn ff_write_synthetic_profile(root: str) -> bool needs { std.sys.Fs } {
 }
 
 test "app_bookmarks_refresh finds Linux Firefox 147+ XDG profiles and honors legacy precedence" {
+    // Unix path rules need fixtures under `/`, but Windows temp paths start with a drive.
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sb-ffxdg-test-")?
         let home = tmp.path().clone()

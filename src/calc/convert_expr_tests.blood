@@ -220,3 +220,48 @@ test "incompatible, ambiguous, and malformed expression conversions are rejected
     assert rates_query_wants_fiat("10,50 eur to usd")
     assert rates_query_wants_crypto("(1 + 0,5) btc to usd")
 }
+
+test "arithmetic after the target unit applies to the converted amount" {
+    let t = conv_expr_fx_table()
+    for (q, copy) in [
+        ("100 usd to eur / 2", "40"),
+        ("100 usd to eur/2", "40"),
+        ("100 USD to EUR * 3", "240"),
+        ("100 usd to eur x 3", "240"),
+        ("100 usd to eur ÷ 2", "40"),
+        ("100 usd -> eur / 2", "40"),
+        ("$100 in € + 10%", "88"),
+        ("100 usd to eur + 20", "100"),
+        ("100 usd to eur - 100", "-20"),
+        ("100 usd to eur + 10 * 2", "100"),
+        ("100 usd to eur / (1 + 1) + 1k", "1040"),
+        ("(100 + 50) usd to eur / 2", "60"),
+        ("1 btc to usd / 4", "25000"),
+        ("5 km to m / 2", "2500"),
+        ("5 km to m/2", "2500"),
+        ("36 km/h to m/s / 2", "5"),
+        ("36 km/h to m/s/2", "5"),
+        ("5 ft in in * 2", "120"),
+        ("100 c to f / 2", "106"),
+    ] {
+        let ans = eval_convert_with(q, t, DEFAULT_CURRENCY) ?? {
+            assert false
+            return
+        }
+        assert ans.copy_text == copy
+    }
+    let ans = eval_convert_with("100 usd to eur / 2", t, DEFAULT_CURRENCY) ?? {
+        assert false
+        return
+    }
+    assert ans.title == "€40.00" && ans.subtitle == "$100 to EUR / 2" && ans.category == "Currency"
+    assert eval_convert_crypto_status("1 btc to usd / 2", RateTable.offline(), true, DEFAULT_CURRENCY) is .Some
+
+    for bad in [
+        "100 usd to eur /", "100 usd to eur / 0", "100 usd to eur 2", "100 usd to eur (2)",
+        "100 usd to eur + $5", "100 usd to eur + 5 usd", "100 usd / 2",
+        "5 km to m + 3m", "5 km to usd / 2", "60 mph to km/2", "100 usd to eu / 2",
+    ] {
+        assert eval_convert_with(bad, t, DEFAULT_CURRENCY) is .None
+    }
+}

@@ -307,3 +307,70 @@ priv fn conv_parse_expr_query(raw: str, lower: str, rates: RateTable) -> Option<
     }
     .None
 }
+
+/// Apply trailing arithmetic to a converted amount with calculator precedence, so `+ 10%` is
+/// relative to the amount and bare numbers are in the target unit.
+priv fn conv_apply_tail(amount: f64, tail: str) -> Option<f64> {
+    // The calculator drops `$`, which would read `+ $5` as 5 of the target currency.
+    if tail.contains("$") { return .None }
+    let ops = tokenize(tail) ?? return .None
+    if ops.len() == 0 { return .None }
+    match ops[0] {
+        CalcTok.Plus | CalcTok.Minus | CalcTok.Mul | CalcTok.Div => ()
+        _ => return .None
+    }
+    let tokens: Vec<CalcTok> = [CalcTok.Num { value: amount }]
+    for tok in ops { tokens.push(tok) }
+    let p = CalcParser { tokens, pos: 0, depth: 0 }
+    let v = parse_expr(mut p) ?? return .None
+    if p.pos == p.tokens.len() && is_finite_f64(v) { .Some(v) } else { .None }
+}
+
+/// The source side of an answer, naming the target when arithmetic follows it (`$69 to MXN / 2`).
+priv fn conv_with_tail(from: str, q: ConvQuery) -> str {
+    if q.tail.len() == 0 { from.clone() } else { "$from to ${q.to.label} ${q.tail}" }
+}
+
+/// True when a digit runs straight into a letter (`3m`), which the calculator reads as 3 million.
+@budget(max_heap_allocs: 0)
+priv fn conv_tail_has_suffix(tail: str) -> bool {
+    for i: u64 in 1..tail.len() {
+        if std.text.is_ascii_digit(tail.byte(i - 1)) && std.text.is_ascii_alpha(tail.byte(i)) { return true }
+    }
+    false
+}
+
+/// Parse a conversion that needs the calculator: an expression source, or arithmetic after the
+/// target unit (`69 usd to mxn / 2`, `100 usd to eur + 10%`).
+priv fn conv_parse_computed_query(raw: str, lower: str, rates: RateTable, default_currency: str) -> Option<ConvQuery> {
+    if conv_parse_expr_query(raw, lower, rates) is .Some(q) { return .Some(q) }
+    // Arithmetic never contains a separator, so it can only start after the last one.
+    let sep: u64 = 0
+    for i: u64 in 1..lower.len() {
+        let boundary = !std.text.is_ascii_alnum(lower.byte(i - 1)) || !std.text.is_ascii_alnum(lower.byte(i))
+        if boundary && conv_sep_end(lower, i) is .Some { sep = i }
+    }
+    if sep == 0 { return .None }
+    for at: u64 in (sep + 1)..lower.len() {
+        let b = lower.byte(at)
+        let starts_word = std.text.is_ascii_space(lower.byte(at - 1)) && !std.text.is_ascii_space(b)
+        if !starts_word && b != '+' && b != '-' && b != '*' && b != '/' && b != 0xC3 { continue }
+        let tail = lower[at..lower.len()]
+        if conv_apply_tail(1.0, tail) is .None { continue }
+        let head = std.text.trim(lower[0..at])
+        let raw_head = if raw.len() == lower.len() { raw[0..head.len()] } else { "" }
+        let q = match conv_parse_query(raw_head, head, rates, default_currency) {
+            .Some(plain) => plain
+            .None => conv_parse_expr_query(raw_head, head, rates) ?? continue
+        }
+        if q.implicit { continue }
+        // A half-typed target may match by prefix, but `60 mph to km/2` must not become km/h.
+        let (_, _, dst) = conv_expr_split_target(head) ?? continue
+        if conv_resolve_target(q.from, dst.text, rates, false) is .None { continue }
+        let is_money = q.to.kind is ConvKind.Money || q.to.kind is ConvKind.Crypto
+        if !is_money && conv_tail_has_suffix(tail) { return .None }
+        q.tail = tail.clone()
+        return .Some(q)
+    }
+    .None
+}

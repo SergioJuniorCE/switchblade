@@ -39,6 +39,11 @@ test "rc_normalize_image_path accepts safe absolute paths and file URLs only" {
     assert rc_normalize_image_path("file:///tmp/bad%ZZ.png") is .None
     assert rc_normalize_image_path("/tmp/bad\nname.png") is .None
     assert rc_normalize_image_path("") is .None
+    assert (rc_normalize_image_path("C:\\tmp\\shot.png") is .Some) == std.os.windows()
+    assert (rc_normalize_image_path("//server/share/shot.png") is .None) == std.os.windows()
+    for bad in ["C:shot.png", "C:\\tmp\\..\\secret.png", "\\\\server\\share\\shot.png"] {
+        assert rc_normalize_image_path(bad) is .None
+    }
 }
 
 test "import_clipboard_plan merges pinned text, PNG image, and newer link idempotently" {
@@ -88,7 +93,7 @@ test "import_clipboard_plan merges pinned text, PNG image, and newer link idempo
         assert ClipboardHistory.filter_by(p2.after, "", ClipFilter.Pinned).len() == 1
 
         // Missing image file: "2 ready, 1 image unavailable", path never imported as text.
-        let missing_raw = std.text.replace(raw, map_png, "$tmp/missing.png")
+        let missing_raw = std.text.replace(raw, "map.png", "missing.png")
         let mb = import_rayconfig_decode_json(missing_raw)
         let pm = import_clipboard_plan(mb.clips, ClipboardHistory.new(), now_s)
         assert pm.ready == 2 && pm.unavailable_images == 1 && pm.after.items.len() == 2

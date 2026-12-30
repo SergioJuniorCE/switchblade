@@ -171,10 +171,12 @@ priv fn rc_normalize_image_path(raw: str) -> Option<str> {
     } else {
         trimmed
     }
-    if path.len() == 0 || path.len() > CLIP_IMPORT_MAX_PATH_BYTES || path.byte(0) != '/' {
-        return .None
-    }
-    if mig_has_ctrl(path) { return .None }
+    if path.len() == 0 || path.len() > CLIP_IMPORT_MAX_PATH_BYTES { return .None }
+    // Windows paths need a drive (`C:\`); UNC paths stay rejected so an import never opens a network share.
+    let on_drive = std.os.windows() && path.len() > 2 && bm_has_drive_prefix(path)
+        && (path.byte(2) == '\\' || path.byte(2) == '/')
+    if !on_drive && (path.byte(0) != '/' || (std.os.windows() && path.starts_with("//"))) { return .None }
+    if mig_has_ctrl(path) || (on_drive && bm_has_dotdot_segment(path)) { return .None }
     for seg in std.text.split(path, "/") {
         if seg == ".." { return .None }
     }

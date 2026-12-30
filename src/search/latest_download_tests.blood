@@ -80,6 +80,8 @@ test "xdg_parse_download_dir handles localized, escaped, absolute, and disabled 
 }
 
 test "Linux Copy and Open Latest Download honor XDG_DOWNLOAD_DIR and user-dirs.dirs" {
+    // Unix path rules need fixtures under `/`, but Windows temp paths start with a drive.
+    if std.os.windows() { return }
     provide { std.sys.Host, std.os.Libc, AppTest } {
         let home = std.os.temp_dir("/tmp", "sb_ld_xdg")?
         defer { let _ = std.sys.Fs.remove_tree(home) ?? () }

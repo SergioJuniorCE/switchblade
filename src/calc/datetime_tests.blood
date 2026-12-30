@@ -285,6 +285,8 @@ test "world clocks answer countries and natural phrasing like now in italy, time
 
     assert dtt("now in italy").title == it.title
     assert dtt("italy time").title == it.title
+    assert dtt("time italy").title == it.title
+    assert dtt("Time  New York?").title == dtt("time in new york").title
     assert dtt("what time is it in italy?").title == it.title
     assert dtt("current time in japan").subtitle == "Japan (UTC+9)  ·  17h ahead"
 
@@ -292,6 +294,7 @@ test "world clocks answer countries and natural phrasing like now in italy, time
     assert local_conv.category == "Time Zone"
     assert local_conv.title == "12:00 AM Italy +1d"
     assert dtt_rejects("dinner time")
+    assert dtt_rejects("time narnia")
 }
 
 test "Egypt and Africa/Cairo switch between UTC+2 and UTC+3 on the last Friday of April 00:00 and last Thursday of October 24:00" {

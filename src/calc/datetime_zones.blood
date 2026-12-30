@@ -280,11 +280,12 @@ priv fn dt_offset_at(zone: DtZone, t: i64) -> i64 {
     if summer { base + 3600 } else { base }
 }
 
-/// Extract the place name from natural world-clock phrasing ("time in <p>", "now in <p>",
+/// Extract the place name from natural world-clock phrasing ("time [in] <p>", "now in <p>",
 /// "what time [is it] in <p>", "current time in <p>", or "<p> time").
 priv fn dt_world_clock_place(q: str) -> Option<str> {
     let clean = if q.len() > 0 && q.byte(q.len() - 1) == '?' { std.text.trim(q[0..q.len() - 1]) } else { q.clone() }
     if dt_suffix(clean, "time in ") is .Some(p) { return Option<str>.Some(p) }
+    if dt_suffix(clean, "time ") is .Some(p) { return Option<str>.Some(p) }
     if dt_suffix(clean, "now in ") is .Some(p) { return Option<str>.Some(p) }
     if dt_suffix(clean, "current time in ") is .Some(p) { return Option<str>.Some(p) }
     if dt_suffix(clean, "what time is it in ") is .Some(p) { return Option<str>.Some(p) }
@@ -296,7 +297,7 @@ priv fn dt_world_clock_place(q: str) -> Option<str> {
     Option<str>.None
 }
 
-/// "time in <place>", "now in <place>", "<place> time": current time there, offset, and distance from local.
+/// "time [in] <place>", "now in <place>", "<place> time": current time there, offset, and distance from local.
 priv fn dt_eval_world_clock(q: str, now_s: i64, local_offset_s: i64, fmt: LocaleFormat) -> Option<DateTimeAnswer> {
     let name = dt_world_clock_place(q) ?? return Option<DateTimeAnswer>.None
     let z = dt_zone(name) ?? return Option<DateTimeAnswer>.None

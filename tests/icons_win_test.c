@@ -10,6 +10,7 @@
 #define COBJMACROS
 #endif
 #include <windows.h>
+#include <shlobj.h>
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -207,6 +208,59 @@ int main(void) {
         printf("  folder color sum: R=%llu B=%llu\n", (unsigned long long)sr, (unsigned long long)sb);
         assert(sr > sb); // Windows 11 yellow Fluent folder, not macOS blue.
         switchblade_win_icon_free(rgba);
+    }
+
+    // Shell bitmaps carry straight alpha: a half-transparent edge pixel must keep its colour, not clip to white.
+    {
+        wchar_t dir[MAX_PATH], ico[MAX_PATH + 48], lnk[MAX_PATH + 48];
+        DWORD dn = GetTempPathW(MAX_PATH, dir);
+        assert(dn > 0u && dn < MAX_PATH);
+        unsigned long pid = GetCurrentProcessId();
+        swprintf(ico, MAX_PATH + 48, L"%lssb-icons-alpha-%lu.ico", dir, pid);
+        swprintf(lnk, MAX_PATH + 48, L"%lssb-icons-alpha-%lu.lnk", dir, pid);
+        // One 32x32 32bpp frame: RGB (200, 60, 20) at alpha 128 on the left half, opaque on the right.
+        static uint8_t file[22 + 40 + 32 * 32 * 4 + 32 * 4];
+        static const uint8_t head[22] = { 0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0,
+                                          (sizeof(file) - 22u) & 255u, (sizeof(file) - 22u) >> 8, 0, 0, 22 };
+        BITMAPINFOHEADER bih = { .biSize = 40u, .biWidth = 32, .biHeight = 64, .biPlanes = 1u, .biBitCount = 32u };
+        memcpy(file, head, sizeof(head));
+        memcpy(file + 22, &bih, sizeof(bih));
+        for (size_t i = 0u; i < 32u * 32u; i++) {
+            const uint8_t px[4] = { 20u, 60u, 200u, i % 32u < 16u ? 128u : 255u };
+            memcpy(file + 62 + i * 4u, px, 4u);
+        }
+        HANDLE fh = CreateFileW(ico, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        assert(fh != INVALID_HANDLE_VALUE);
+        DWORD wrote = 0u;
+        assert(WriteFile(fh, file, (DWORD)sizeof(file), &wrote, NULL) && wrote == sizeof(file));
+        CloseHandle(fh);
+
+        HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        IShellLinkW *sl = NULL;
+        IPersistFile *pf = NULL;
+        assert(SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&sl)));
+        assert(SUCCEEDED(IShellLinkW_SetPath(sl, L"C:\\Windows\\explorer.exe")));
+        assert(SUCCEEDED(IShellLinkW_SetIconLocation(sl, ico, 0)));
+        assert(SUCCEEDED(IShellLinkW_QueryInterface(sl, &IID_IPersistFile, (void **)&pf)));
+        assert(SUCCEEDED(IPersistFile_Save(pf, lnk, TRUE)));
+        IPersistFile_Release(pf);
+        IShellLinkW_Release(sl);
+
+        char spec[1024];
+        assert(WideCharToMultiByte(CP_UTF8, 0, lnk, -1, spec, (int)sizeof(spec), NULL, NULL) > 1);
+        static const uint32_t sizes[] = { 30u, 32u, 38u, 45u, 60u }; // Root rows at 100/125/150/200%.
+        for (size_t i = 0u; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            uint32_t n = sizes[i], w = 0u, h = 0u;
+            uint8_t *rgba = NULL;
+            assert(switchblade_win_icon_extract_rgba((const uint8_t *)spec, strlen(spec), n, n, true, &rgba, &w, &h));
+            const uint8_t *p = rgba + ((n / 2u) * n + n / 4u) * 4u;
+            printf("  half-alpha icon@%u RGBA=(%u,%u,%u,%u)\n", n, p[0], p[1], p[2], p[3]);
+            assert(abs(p[0] - 200) <= 4 && abs(p[1] - 60) <= 4 && abs(p[2] - 20) <= 4 && abs(p[3] - 128) <= 4);
+            switchblade_win_icon_free(rgba);
+        }
+        DeleteFileW(lnk);
+        DeleteFileW(ico);
+        if (SUCCEEDED(co)) CoUninitialize();
     }
 
     // 7. Fallback letter badge has generous padding (not clipped against edges).

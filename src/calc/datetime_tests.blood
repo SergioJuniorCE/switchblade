@@ -645,3 +645,20 @@ test "date minus a span or date resolves across New Year like before and between
         if got is .Some(a) { assert a.copy_text == want }
     }
 }
+
+test "Mexican cities use their own zone, and only the US border cities keep daylight saving" {
+    for city in ["cdmx", "monterrey", "guadalajara", "chihuahua", "mérida"] {
+        assert dtt_at("time in $city", DTT_NOW, 0).subtitle.ends_with("(UTC-6)  ·  6h behind")
+        assert dtt_at("time in $city", DTT_SUMMER, 0).subtitle.ends_with("(UTC-6)  ·  6h behind")
+    }
+    assert dtt_at("time in cancun", DTT_SUMMER, 0).subtitle == "Cancún (UTC-5)  ·  5h behind"
+    assert dtt_at("time in cancún", DTT_NOW, 0).subtitle == "Cancún (UTC-5)  ·  5h behind"
+    assert dtt_at("time in hermosillo", DTT_SUMMER, 0).subtitle == "Hermosillo (UTC-7)  ·  7h behind"
+    assert dtt_at("time in mazatlan", DTT_SUMMER, 0).subtitle == "Mazatlán (UTC-7)  ·  7h behind"
+    assert dtt_at("time in tijuana", DTT_NOW, 0).subtitle == "Tijuana (UTC-8)  ·  8h behind"
+    assert dtt_at("time in tijuana", DTT_SUMMER, 0).subtitle == "Tijuana (UTC-7)  ·  7h behind"
+    assert dtt_at("time in ciudad juarez", DTT_NOW, 0).subtitle == "Ciudad Juárez (UTC-7)  ·  7h behind"
+    assert dtt_at("time in juárez", DTT_SUMMER, 0).subtitle == "Ciudad Juárez (UTC-6)  ·  6h behind"
+    assert dtt_at("time in reynosa", DTT_SUMMER, 0).subtitle == "Reynosa (UTC-5)  ·  5h behind"
+    assert dtt_at("3pm tijuana in cancun", DTT_NOW, 0).title == "6:00 PM Cancún"
+}

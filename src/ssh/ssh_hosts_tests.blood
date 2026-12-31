@@ -276,6 +276,8 @@ test "ssh_hosts_refresh_from_home allows symlinked root config outside home with
     assert !ssh_is_special_fs_path("/devices/config", false)
     assert ssh_is_special_fs_path("\\\\.\\pipe\\x", true)
 
+    // The rest needs symlinks and Unix path rules, neither of which Windows temp folders support.
+    if std.os.windows() { return }
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sb-ssh-link-")?
         let base = tmp.path().clone()
@@ -386,7 +388,7 @@ test "ssh_hosts_refresh_from_home applies a shared Include to every Host block a
         assert (try std.sys.write_text("${home}/.ssh/config", cfg)).is_ok()
 
         let ss = SshHostsState {}
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 3
         assert ss.items[0].user == "deploy" && ss.items[0].port == "2222"
         assert ss.items[1].user == "deploy" && ss.items[1].port == "2222"
@@ -408,28 +410,28 @@ test "ssh_hosts_refresh_from_home picks up included files and glob dirs created 
         assert (try std.sys.write_text("${home}/.ssh/config", cfg)).is_ok()
 
         let ss = SshHostsState {}
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 1 && ss.items[0].alias == "web"
         for wf in ss.watched_files { assert wf != outside_missing }
-        assert !ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert !ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
 
         // Create missing literal include.
         assert (try std.sys.write_text("${home}/.ssh/vm.conf", "Host vm\n  HostName 192.0.2.10\n")).is_ok()
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 2 && ssh_test_has_alias(ss.items, "vm")
 
         // Create missing glob directory and file.
         assert (try std.sys.Fs.make_dir_all("${home}/.ssh/config.d")).is_ok()
         assert (try std.sys.write_text("${home}/.ssh/config.d/10-box.conf", "Host box\n")).is_ok()
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 3 && ssh_test_has_alias(ss.items, "box")
 
         // Delete vm.conf -> host disappears; recreate -> host returns.
         assert (try std.sys.Fs.remove("${home}/.ssh/vm.conf")).is_ok()
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 2 && !ssh_test_has_alias(ss.items, "vm")
         assert (try std.sys.write_text("${home}/.ssh/vm.conf", "Host vm2\n")).is_ok()
-        assert ssh_hosts_refresh_from_home(mut ss, home, false)
+        assert ssh_hosts_refresh_from_home(mut ss, home, std.os.windows())
         assert ss.items.len() == 3 && ssh_test_has_alias(ss.items, "vm2")
 
         tmp.close()?

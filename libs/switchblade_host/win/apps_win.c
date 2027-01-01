@@ -1111,7 +1111,7 @@ static uint64_t sb_fnv1a_find(uint64_t h, const wchar_t *full, const WIN32_FIND_
     return h ^ fh;
 }
 
-static void sb_collect_links(const wchar_t *dir, int depth, int max_depth, bool url_only, SbWList *out, uint64_t *fp) {
+static void sb_collect_links(const wchar_t *dir, int depth, int max_depth, bool desktop, SbWList *out, uint64_t *fp) {
     if (!dir || !dir[0] || depth > max_depth || out->n >= 4096u) return;
     wchar_t pat[SB_WPATH];
     if (!sb_join_w(pat, SB_WPATH, dir, L"*")) return;
@@ -1128,16 +1128,11 @@ static void sb_collect_links(const wchar_t *dir, int depth, int max_depth, bool 
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
             if (depth >= max_depth) continue;
             if (_wcsicmp(fd.cFileName, L"Startup") == 0) continue;
-            sb_collect_links(full, depth + 1, max_depth, url_only, out, fp);
+            sb_collect_links(full, depth + 1, max_depth, desktop, out, fp);
         } else if (fp && _wcsicmp(fd.cFileName, L"desktop.ini") == 0) {
             *fp = sb_fnv1a_find(*fp, full, &fd);
-        } else if (url_only) {
-            if (sb_ends_i(fd.cFileName, L".url")) {
-                if (fp) *fp = sb_fnv1a_find(*fp, full, &fd);
-                (void)sb_wlist_push(out, full, wcslen(full));
-            }
         } else if (sb_ends_i(fd.cFileName, L".lnk") ||
-                   sb_ends_i(fd.cFileName, L".appref-ms") ||
+                   (!desktop && sb_ends_i(fd.cFileName, L".appref-ms")) ||
                    sb_ends_i(fd.cFileName, L".url")) {
             if (fp) *fp = sb_fnv1a_find(*fp, full, &fd);
             (void)sb_wlist_push(out, full, wcslen(full));
@@ -1611,8 +1606,16 @@ static void sb_cat_row(
     sb_cat_row_ex(b, full, canon, parent, bid, title, alts, kws, prio, has_icon, running, mtime, 0);
 }
 
+// Desktop .lnk files count as apps only when they launch a local .exe that is not a script host or
+// a system tool already in g_sys_tools. Folders, documents and scripts stay in file search.
+static bool sb_desktop_link_is_app(const wchar_t *target, const wchar_t *args) {
+    if (!sb_is_drive_abs_w(target) || !sb_ends_i(target, L".exe")) return false;
+    if (sb_link_runs_script_or_cmd(target, args) || sb_match_sys_tool(target, args, NULL)) return false;
+    return !sb_is_generic_host_exe(target) || _wcsicmp(sb_base_w(target), L"update.exe") == 0;
+}
+
 static void sb_scan_links_list(
-    SbU8 *b, SbWList *links, int prio, const SbRunSet *run,
+    SbU8 *b, SbWList *links, int prio, bool desktop, const SbRunSet *run,
     SbScanSeen *seen, SbIniCache *ic, size_t *found
 ) {
     if (!links || links->n == 0u) return;
@@ -1666,6 +1669,7 @@ static void sb_scan_links_list(
         if (!sb_resolve_lnk(lnk, &link)) continue;
         const wchar_t *target = link.target;
         if (sb_link_is_junk(lnk, target, link.args)) continue;
+        if (desktop && !sb_desktop_link_is_app(target, link.args)) continue;
 
         bool target_is_uri = target[0] && sb_has_uri_scheme_w(target);
         if (target[0] && !target_is_uri && !sb_path_exists_w(target) && !link.is_msi) continue;
@@ -1750,6 +1754,10 @@ static void sb_scan_links_list(
 
         wchar_t bid_lc[SB_WPATH + SB_WCMD];
         sb_compute_bid_lc(target, link.args, link.aumid, bid_lc, sizeof(bid_lc) / sizeof(bid_lc[0]));
+
+        // Most desktop shortcuts repeat a Start Menu entry, which wins.
+        if (desktop && (sb_wlist_has_i(&seen->bids, bid_lc) || sb_wlist_has_i(&seen->titles, title) ||
+                        (!link.args[0] && sb_wlist_has_i(&seen->targets, target)))) continue;
 
         sb_wlist_add_unique_i(&seen->bids, bid_lc);
         if (!target_is_uri && !target_is_dir && !link.args[0]) sb_wlist_add_unique_i(&seen->targets, target);
@@ -2294,14 +2302,14 @@ uint64_t switchblade_mac_scan_apps(const uint8_t *cache_path, uint64_t cache_len
     static const struct {
         const KNOWNFOLDERID *id;
         int max_depth;
-        bool url_only;
+        bool desktop;
         int prio;
     } roots[6] = {
         { &FOLDERID_CommonPrograms,  5, false, 2 },
         { &FOLDERID_Programs,        5, false, 3 },
         { &FOLDERID_CommonStartMenu, 0, false, 2 },
         { &FOLDERID_StartMenu,       0, false, 3 },
-        // Desktop: only allowlisted game .url shortcuts (Steam/Epic/etc.) to avoid user clutter.
+        // Desktop: only game .url and app .lnk shortcuts, scanned last so Start Menu entries win.
         { &FOLDERID_Desktop,         0, true,  2 },
         { &FOLDERID_PublicDesktop,   0, true,  2 },
     };
@@ -2318,7 +2326,7 @@ uint64_t switchblade_mac_scan_apps(const uint8_t *cache_path, uint64_t cache_len
     wchar_t dir[SB_WPATH];
     for (size_t r = 0; r < 6u; r++) {
         if (sb_known_folder_w(roots[r].id, dir, SB_WPATH)) {
-            sb_collect_links(dir, 0, roots[r].max_depth, roots[r].url_only, &lists[r], cpath ? &link_xor : NULL);
+            sb_collect_links(dir, 0, roots[r].max_depth, roots[r].desktop, &lists[r], cpath ? &link_xor : NULL);
             total_links += lists[r].n;
         }
     }
@@ -2347,7 +2355,7 @@ uint64_t switchblade_mac_scan_apps(const uint8_t *cache_path, uint64_t cache_len
     size_t found = 0;
 
     for (size_t r = 0; r < 6u; r++) {
-        sb_scan_links_list(&b, &lists[r], roots[r].prio, &run, &seen, &ic, &found);
+        sb_scan_links_list(&b, &lists[r], roots[r].prio, roots[r].desktop, &run, &seen, &ic, &found);
         sb_wlist_free(&lists[r]);
     }
 
@@ -4663,6 +4671,31 @@ bool sb_apps_win_test_squirrel_resolve(const wchar_t *update_exe, const wchar_t 
 }
 void sb_apps_win_test_compute_bid(const wchar_t *target, const wchar_t *args, const wchar_t *aumid, wchar_t *out, size_t cap) {
     sb_compute_bid_lc(target, args, aumid, out, cap);
+}
+// Scans `menu` as a Start Menu root, then `desk` as a Desktop root, and returns the catalog TSV.
+uint64_t sb_apps_win_test_scan_links(const wchar_t *menu, const wchar_t *desk, uint8_t *buf, uint64_t cap) {
+    const wchar_t *dirs[2] = { menu, desk };
+    SbU8 b;
+    SbScanSeen seen;
+    SbIniCache ic;
+    memset(&b, 0, sizeof(b));
+    memset(&seen, 0, sizeof(seen));
+    memset(&ic, 0, sizeof(ic));
+    size_t found = 0u;
+    SbCom com;
+    sb_com_enter(&com);
+    for (int i = 0; i < 2; i++) {
+        SbWList l;
+        memset(&l, 0, sizeof(l));
+        sb_collect_links(dirs[i], 0, 0, i == 1, &l, NULL);
+        sb_scan_links_list(&b, &l, 2, i == 1, NULL, &seen, &ic, &found);
+        sb_wlist_free(&l);
+    }
+    sb_com_leave(&com);
+    uint64_t n = sb_u8_flush(&b, buf, cap);
+    free(b.p);
+    sb_scan_seen_free(&seen);
+    return n;
 }
 bool sb_apps_win_test_is_game_url(const wchar_t *url) { return sb_game_url_launcher(url) != NULL; }
 bool sb_apps_win_test_is_crisp_alt(const wchar_t *s, const wchar_t *title) { return sb_is_crisp_alt(s, title); }

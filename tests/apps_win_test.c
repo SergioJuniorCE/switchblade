@@ -9,7 +9,9 @@
 #ifndef _UNICODE
 #define _UNICODE
 #endif
+#define COBJMACROS
 #include <windows.h>
+#include <shlobj.h>
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -91,6 +93,7 @@ extern bool     sb_apps_win_test_squirrel_extract(const wchar_t *args, wchar_t *
 extern bool     sb_apps_win_test_squirrel_resolve(const wchar_t *update_exe, const wchar_t *proc_exe, wchar_t *out, size_t cap);
 extern void     sb_apps_win_test_compute_bid(const wchar_t *target, const wchar_t *args, const wchar_t *aumid, wchar_t *out, size_t cap);
 extern bool     sb_apps_win_test_is_game_url(const wchar_t *url);
+extern uint64_t sb_apps_win_test_scan_links(const wchar_t *menu, const wchar_t *desk, uint8_t *buf, uint64_t cap);
 extern bool     sb_apps_win_test_is_crisp_alt(const wchar_t *s, const wchar_t *title);
 extern bool     sb_apps_win_test_is_generic_host(const wchar_t *exe);
 extern const wchar_t *sb_apps_win_test_match_sys_tool_title(const wchar_t *target, const wchar_t *args, const wchar_t *aumid);
@@ -542,6 +545,78 @@ static void test_cpu_delta_and_hidden_and_assoc(const wchar_t *tmp) {
     touch_file(f);
     assert(sb_apps_win_test_assoc_key(f, key, 64, &is_dir) && !is_dir && wcscmp(key, L".txt") == 0);
     DeleteFileW(f);
+}
+
+static void write_lnk(const wchar_t *dir, const wchar_t *name, const wchar_t *target, const wchar_t *args) {
+    wchar_t path[MAX_PATH];
+    swprintf(path, MAX_PATH, L"%ls\\%ls.lnk", dir, name);
+    IShellLinkW *link = NULL;
+    IPersistFile *pf = NULL;
+    assert(SUCCEEDED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                      &IID_IShellLinkW, (void **)&link)) && link != NULL);
+    assert(SUCCEEDED(IShellLinkW_SetPath(link, target)));
+    assert(SUCCEEDED(IShellLinkW_SetArguments(link, args)));
+    assert(SUCCEEDED(IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&pf)) && pf != NULL);
+    assert(SUCCEEDED(IPersistFile_Save(pf, path, TRUE)));
+    IPersistFile_Release(pf);
+    IShellLinkW_Release(link);
+}
+
+static void test_desktop_shortcuts(const wchar_t *tmp) {
+    wchar_t menu[MAX_PATH], desk[MAX_PATH], game[MAX_PATH], chat[MAX_PATH], doc[MAX_PATH], gone[MAX_PATH], cmd[MAX_PATH], regedit[MAX_PATH];
+    swprintf(menu, MAX_PATH, L"%ls\\menu", tmp);
+    swprintf(desk, MAX_PATH, L"%ls\\desk", tmp);
+    swprintf(game, MAX_PATH, L"%ls\\DemoGame.exe", tmp);
+    swprintf(chat, MAX_PATH, L"%ls\\DemoChat.exe", tmp);
+    swprintf(doc, MAX_PATH, L"%ls\\notes.docx", tmp);
+    swprintf(gone, MAX_PATH, L"%ls\\Gone.exe", tmp);
+    assert(ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\cmd.exe", cmd, MAX_PATH) > 0u);
+    assert(ExpandEnvironmentStringsW(L"%SystemRoot%\\regedit.exe", regedit, MAX_PATH) > 0u);
+    assert(CreateDirectoryW(menu, NULL) && CreateDirectoryW(desk, NULL));
+    touch_file(game);
+    touch_file(chat);
+    touch_file(doc);
+    assert(SUCCEEDED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)));
+
+    write_lnk(menu, L"Demo Chat", chat, L"");
+    // Listed: an app with no Start Menu entry, and a second profile of one that has an entry.
+    write_lnk(desk, L"Demo Game", game, L"");
+    write_lnk(desk, L"Demo Chat Work", chat, L"--profile=work");
+    // Skipped: the same app under another name, and the same name with other arguments.
+    write_lnk(desk, L"Chat Copy", chat, L"");
+    write_lnk(desk, L"Demo Chat", chat, L"--tray");
+    // Skipped: folder, document, missing target, script host, bare shell and system tool.
+    write_lnk(desk, L"Folder", tmp, L"");
+    write_lnk(desk, L"Notes", doc, L"");
+    write_lnk(desk, L"Gone", gone, L"");
+    write_lnk(desk, L"Script", cmd, L"/c echo hi");
+    write_lnk(desk, L"Shell", cmd, L"");
+    write_lnk(desk, L"My Regedit", regedit, L"");
+    CoUninitialize();
+
+    static uint8_t buf[65536];
+    uint64_t n = sb_apps_win_test_scan_links(menu, desk, buf, sizeof(buf) - 1u);
+    assert(n > 0u && n < sizeof(buf) - 1u);
+    buf[n] = 0;
+    size_t rows = 0u;
+    for (uint64_t i = 0; i < n; i++) rows += buf[i] == (uint8_t)'\n';
+    assert(strstr((char *)buf, "\\menu\\Demo Chat.lnk\t") != NULL);
+    assert(strstr((char *)buf, "\\desk\\Demo Game.lnk\t") != NULL);
+    assert(strstr((char *)buf, "\\desk\\Demo Chat Work.lnk\t") != NULL);
+    assert(rows == 3u);
+
+    static const wchar_t *names[] = {
+        L"menu\\Demo Chat.lnk", L"desk\\Demo Game.lnk", L"desk\\Demo Chat Work.lnk", L"desk\\Chat Copy.lnk",
+        L"desk\\Demo Chat.lnk", L"desk\\Folder.lnk", L"desk\\Notes.lnk", L"desk\\Gone.lnk",
+        L"desk\\Script.lnk", L"desk\\Shell.lnk", L"desk\\My Regedit.lnk",
+        L"DemoGame.exe", L"DemoChat.exe", L"notes.docx",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        wchar_t path[MAX_PATH];
+        swprintf(path, MAX_PATH, L"%ls\\%ls", tmp, names[i]);
+        assert(DeleteFileW(path));
+    }
+    assert(RemoveDirectoryW(menu) && RemoveDirectoryW(desk));
 }
 
 static void test_scan_apps_contract(const wchar_t *tmp) {
@@ -1030,6 +1105,7 @@ int main(void) {
     test_app_paths_resolve(tmp);
     test_cpu_delta_and_hidden_and_assoc(tmp);
     test_running_apps_queries_only_windowed_pids();
+    test_desktop_shortcuts(tmp);
     test_scan_apps_contract(tmp);
     test_watch_win(tmp);
 
